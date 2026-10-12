@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '@/lib/firebase';
@@ -19,15 +19,16 @@ export default function TelecallerLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const [isAuthorized, setIsAuthorized] = useState<boolean | null>(null);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (!user) {
-        router.push('/login');
+        router.replace('/login');
       } else {
         // Enforce telecaller role protection
         if (user.email === 'founder@flyggo.in' || user.email === 'founder@flyggo.com') {
-          router.push('/founder/dashboard');
+          router.replace('/founder/dashboard');
           return;
         }
         
@@ -37,21 +38,33 @@ export default function TelecallerLayout({
           if (!querySnapshot.empty) {
             const memberData = querySnapshot.docs[0].data();
             const role = memberData.role?.toLowerCase() || 'developer';
-            if (role !== 'telecaller') {
-              router.push('/developer/dashboard');
+            if (role === 'founder') {
+              router.replace('/founder/dashboard');
+            } else if (role !== 'telecaller') {
+              router.replace('/developer/dashboard');
+            } else {
+              setIsAuthorized(true);
             }
           } else {
-            router.push('/developer/dashboard');
+            router.replace('/login');
           }
         } catch (error) {
           console.error("Error verifying telecaller role:", error);
-          router.push('/developer/dashboard');
+          router.replace('/developer/dashboard');
         }
       }
     });
 
     return () => unsubscribe();
   }, [router]);
+
+  if (isAuthorized !== true) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+      </div>
+    );
+  }
 
   return (
     <AttendanceProvider>

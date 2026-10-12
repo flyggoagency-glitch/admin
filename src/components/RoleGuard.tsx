@@ -13,9 +13,10 @@ export function RoleGuard() {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user?.email) {
-        if (user.email === 'founder@flyggo.in' || user.email === 'founder@flyggo.com') {
+        const isFounderEmail = user.email === 'founder@flyggo.in' || user.email === 'founder@flyggo.com';
+        if (isFounderEmail) {
           if (!pathname.startsWith('/founder')) {
-             router.push('/founder/dashboard');
+             router.replace('/founder/dashboard');
           }
           return;
         }
@@ -27,14 +28,32 @@ export function RoleGuard() {
             const memberData = querySnapshot.docs[0].data();
             const role = memberData.role?.toLowerCase() || 'developer';
             
-            if (role === 'telecaller' && pathname.startsWith('/developer')) {
-              router.push('/telecaller/dashboard');
-            } else if (role !== 'telecaller' && pathname.startsWith('/telecaller')) {
-              router.push('/developer/dashboard');
+            if (role === 'founder') {
+              if (!pathname.startsWith('/founder')) {
+                router.replace('/founder/dashboard');
+              }
+            } else if (role === 'telecaller') {
+              if (pathname.startsWith('/founder') || pathname.startsWith('/developer')) {
+                router.replace('/telecaller/dashboard');
+              }
+            } else {
+              // Developer or other non-founder roles
+              if (pathname.startsWith('/founder') || pathname.startsWith('/telecaller')) {
+                router.replace('/developer/dashboard');
+              }
+            }
+          } else {
+            // User not found in team_members and not a founder
+            if (pathname.startsWith('/founder') || pathname.startsWith('/developer') || pathname.startsWith('/telecaller')) {
+              router.replace('/login');
             }
           }
         } catch (error) {
           console.error("RoleGuard Error:", error);
+        }
+      } else {
+        if (pathname.startsWith('/founder') || pathname.startsWith('/developer') || pathname.startsWith('/telecaller')) {
+          router.replace('/login');
         }
       }
     });
