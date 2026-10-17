@@ -5,8 +5,16 @@ import { Monitor } from 'lucide-react';
 
 export function MobileBlocker() {
   const [isStrictMobile, setIsStrictMobile] = useState(false);
+  const [isDesktopApp, setIsDesktopApp] = useState(false);
 
   useEffect(() => {
+    // 0. Whitelist Electron desktop application
+    const isElectron = /Electron/i.test(navigator.userAgent) || !!(window as any).isElectron;
+    if (isElectron) {
+      setIsDesktopApp(true);
+      return;
+    }
+
     const checkStrictMobile = () => {
       // 1. Check primary input mechanism (phones/tablets have coarse pointers, even in desktop mode)
       const hasCoarsePointer = window.matchMedia("(pointer: coarse)").matches;
@@ -31,6 +39,10 @@ export function MobileBlocker() {
     window.addEventListener('resize', checkStrictMobile);
     return () => window.removeEventListener('resize', checkStrictMobile);
   }, []);
+
+  if (isDesktopApp) {
+    return null;
+  }
 
   if (isStrictMobile) {
     return (
