@@ -54,6 +54,7 @@ export function AdTabs({
     { name: "Overview", href: "/founder/ads", icon: LayoutDashboard },
     { name: "Daily Diary", href: "/founder/ads/diary", icon: BookOpen },
     { name: "Campaigns", href: "/founder/ads/campaigns", icon: Layers },
+    { name: "Payment History", href: "/founder/ads/payments", icon: Receipt },
     { name: "Ad Accounts", href: "/founder/ads/accounts", icon: Building2 },
     { name: "Reports", href: "/founder/ads/reports", icon: BarChart3 },
     { name: "Settings", href: "/founder/ads/settings", icon: Settings2 },

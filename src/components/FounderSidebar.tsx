@@ -51,6 +51,7 @@ const navItems: NavItem[] = [
       { name: 'Overview', href: '/founder/ads' },
       { name: 'Daily Diary', href: '/founder/ads/diary' },
       { name: 'Campaigns', href: '/founder/ads/campaigns' },
+      { name: 'Payment History', href: '/founder/ads/payments' },
       { name: 'Ad Accounts', href: '/founder/ads/accounts' },
       { name: 'Reports', href: '/founder/ads/reports' },
       { name: 'Settings', href: '/founder/ads/settings' },

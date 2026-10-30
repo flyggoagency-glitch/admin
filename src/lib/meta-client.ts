@@ -268,3 +268,53 @@ export async function fetchMetaDiary(date?: string): Promise<MetaDiaryResponse> 
   }
   return res.json();
 }
+
+export interface MetaPaymentItem {
+  id: string;
+  transactionId?: string;
+  trackingId?: string;
+  timestamp: number;
+  date: string;
+  amount: number;
+  formattedAmount: string;
+  currency: string;
+  status: 'COMPLETED' | 'PENDING' | 'FAILED';
+  paymentMethod: string;
+  billingReason: string;
+  chargeType: string;
+  downloadUrl?: string | null;
+}
+
+export interface MetaPaymentsResponse {
+  connected: boolean;
+  accountId?: string;
+  accountName?: string;
+  currency: string;
+  walletBalance?: number;
+  summary: {
+    totalPaid: number;
+    totalTransactions: number;
+    successfulCount: number;
+    lastPaymentDate: string | null;
+    lastPaymentAmount: number | null;
+    activePaymentMethod: string;
+    isPrepayAccount?: boolean;
+    lifetimeAmountSpent?: number;
+    spendCap?: number | null;
+  };
+  payments: MetaPaymentItem[];
+  rawMetaError?: any;
+}
+
+export async function fetchMetaPayments(): Promise<MetaPaymentsResponse> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/meta/payments', {
+    method: 'GET',
+    headers,
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to load payment history (${res.status})`);
+  }
+  return res.json();
+}
+
