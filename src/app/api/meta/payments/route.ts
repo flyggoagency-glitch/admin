@@ -15,6 +15,10 @@ export async function GET() {
         payments: [],
         summary: {
           totalPaid: 0,
+          presentMonthFundsAdded: 0,
+          presentMonthDepositCount: 0,
+          presentMonthSpend: 0,
+          presentMonthName: '',
           totalTransactions: 0,
           successfulCount: 0,
           lastPaymentDate: null,
@@ -179,10 +183,30 @@ export async function GET() {
     // Sort newest transactions first
     parsedPayments.sort((a, b) => b.timestamp - a.timestamp);
 
+    // Present Month calculations
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth();
+    const presentMonthName = now.toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+
+    // Mark isCurrentMonth on each payment
+    for (const p of parsedPayments) {
+      const d = new Date(p.timestamp);
+      p.isCurrentMonth = d.getFullYear() === currentYear && d.getMonth() === currentMonth;
+    }
+
     // Summary calculations
     const deposits = parsedPayments.filter((p) => p.chargeType === 'FUNDS_ADDED');
     const totalDeposits = deposits.reduce((sum, p) => sum + (p.amount || 0), 0);
     const lastDeposit = deposits[0] || null;
+
+    const presentMonthDeposits = deposits.filter((p) => p.isCurrentMonth);
+    const presentMonthFundsAdded = presentMonthDeposits.reduce((sum, p) => sum + (p.amount || 0), 0);
+    const presentMonthDepositCount = presentMonthDeposits.length;
+
+    const deductions = parsedPayments.filter((p) => p.chargeType === 'SPEND_DEDUCTION');
+    const presentMonthDeductions = deductions.filter((p) => p.isCurrentMonth);
+    const presentMonthSpend = presentMonthDeductions.reduce((sum, p) => sum + (p.amount || 0), 0);
 
     const lifetimeAmountSpent = accountDetailsRes?.amount_spent
       ? parseMetaAmount(accountDetailsRes.amount_spent)
@@ -198,6 +222,10 @@ export async function GET() {
       walletBalance,
       summary: {
         totalPaid: parseFloat(totalDeposits.toFixed(2)),
+        presentMonthFundsAdded: parseFloat(presentMonthFundsAdded.toFixed(2)),
+        presentMonthDepositCount,
+        presentMonthSpend: parseFloat(presentMonthSpend.toFixed(2)),
+        presentMonthName,
         totalTransactions: parsedPayments.length,
         successfulCount: parsedPayments.filter((p) => p.status === 'COMPLETED').length,
         lastPaymentDate: lastDeposit?.date || (parsedPayments[0]?.date ?? null),

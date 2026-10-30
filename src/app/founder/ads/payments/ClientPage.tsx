@@ -22,7 +22,6 @@ import {
   Building2,
   FileText,
   ArrowDownLeft,
-  ArrowUpRight as ArrowUpRightIcon,
   Sparkles,
   Info
 } from 'lucide-react';
@@ -43,6 +42,7 @@ export default function PaymentsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'COMPLETED' | 'PENDING' | 'FAILED'>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'DEPOSITS' | 'CHARGES'>('ALL');
+  const [periodFilter, setPeriodFilter] = useState<'ALL' | 'THIS_MONTH'>('ALL');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -94,13 +94,21 @@ export default function PaymentsPage() {
   const rawAccountId = data?.accountId || '';
   const cleanAccountId = rawAccountId.replace('act_', '');
 
-  // Count totals by category
+  // Count totals by category & period
   const allPayments = data?.payments || [];
+  const currentMonthPayments = allPayments.filter((p) => p.isCurrentMonth);
+  
   const depositPayments = allPayments.filter((p) => p.chargeType === 'FUNDS_ADDED');
   const chargePayments = allPayments.filter((p) => p.chargeType === 'SPEND_DEDUCTION');
 
-  // Filter payments by search query, status, and category
+  const currentMonthDeposits = currentMonthPayments.filter((p) => p.chargeType === 'FUNDS_ADDED');
+  const currentMonthCharges = currentMonthPayments.filter((p) => p.chargeType === 'SPEND_DEDUCTION');
+
+  // Filter payments by search query, status, category, and period
   const filteredPayments = allPayments.filter((item: MetaPaymentItem) => {
+    // Period filter
+    if (periodFilter === 'THIS_MONTH' && !item.isCurrentMonth) return false;
+
     // Category filter
     if (categoryFilter === 'DEPOSITS' && item.chargeType !== 'FUNDS_ADDED') return false;
     if (categoryFilter === 'CHARGES' && item.chargeType !== 'SPEND_DEDUCTION') return false;
@@ -238,37 +246,39 @@ export default function PaymentsPage() {
           </div>
         </div>
 
-        {/* Card 2: Total Wallet Deposits Added */}
-        <div className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-3">
+        {/* Card 2: Total Funds Added in Present Month */}
+        <div className="bg-card border border-blue-500/30 rounded-2xl p-5 shadow-sm bg-gradient-to-br from-card to-blue-500/5 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Total Funds Added (UPI)
+            <span className="text-xs font-semibold text-blue-700 dark:text-blue-300 uppercase tracking-wider flex items-center gap-1.5">
+              <span>Funds Added ({summary?.presentMonthName || 'Present Month'})</span>
             </span>
             <div className="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               <ArrowDownLeft className="w-4 h-4" />
             </div>
           </div>
           <div>
-            <p className="text-3xl font-black text-foreground font-mono">
-              {loading ? '...' : formatCurrency(summary?.totalPaid || 0, currency)}
+            <p className="text-3xl font-black text-foreground font-mono text-blue-600 dark:text-blue-400">
+              {loading ? '...' : formatCurrency(summary?.presentMonthFundsAdded ?? 0, currency)}
             </p>
             <p className="text-xs text-muted-foreground mt-1">
-              Total wallet deposits in billing cycle
+              Total funds added to wallet in {summary?.presentMonthName || 'present month'}
             </p>
           </div>
           <div className="pt-2 border-t border-border flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Top-up Count</span>
-            <span className="font-semibold text-foreground font-mono">
-              {depositPayments.length} deposits
+            <span className="text-muted-foreground">
+              Lifetime: <span className="font-semibold text-foreground font-mono">{formatCurrency(summary?.totalPaid || 0, currency)}</span>
+            </span>
+            <span className="font-semibold text-blue-600 dark:text-blue-400 font-mono">
+              {summary?.presentMonthDepositCount ?? depositPayments.length} deposits via UPI
             </span>
           </div>
         </div>
 
-        {/* Card 3: Lifetime Ad Spend */}
-        <div className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-3">
+        {/* Card 3: Ad Spend in Present Month */}
+        <div className="bg-card border border-purple-500/30 rounded-2xl p-5 shadow-sm bg-gradient-to-br from-card to-purple-500/5 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Lifetime Ad Spend
+            <span className="text-xs font-semibold text-purple-700 dark:text-purple-300 uppercase tracking-wider">
+              Ad Spend ({summary?.presentMonthName || 'Present Month'})
             </span>
             <div className="w-7 h-7 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
               <Receipt className="w-4 h-4" />
@@ -276,16 +286,18 @@ export default function PaymentsPage() {
           </div>
           <div>
             <p className="text-3xl font-black text-foreground font-mono">
-              {loading ? '...' : formatCurrency(summary?.lifetimeAmountSpent || 0, currency)}
+              {loading ? '...' : formatCurrency(summary?.presentMonthSpend ?? 0, currency)}
             </p>
             <p className="text-xs text-muted-foreground mt-1">
-              Total expenditure across all campaigns
+              Ad delivery spend in {summary?.presentMonthName || 'present month'}
             </p>
           </div>
           <div className="pt-2 border-t border-border flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Verified Spend Cap</span>
-            <span className="font-mono font-semibold text-foreground">
-              {summary?.spendCap ? formatCurrency(summary.spendCap, currency) : 'No Cap'}
+            <span className="text-muted-foreground">
+              Lifetime: <span className="font-semibold text-foreground font-mono">{formatCurrency(summary?.lifetimeAmountSpent || 0, currency)}</span>
+            </span>
+            <span className="font-mono font-semibold text-muted-foreground">
+              {summary?.spendCap ? `Cap: ${formatCurrency(summary.spendCap, currency)}` : 'No Cap'}
             </span>
           </div>
         </div>
@@ -361,6 +373,33 @@ export default function PaymentsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {/* Period Filter (All Time vs Present Month) */}
+            <div className="flex items-center p-1 rounded-xl bg-secondary border border-border text-xs">
+              <button
+                onClick={() => setPeriodFilter('ALL')}
+                className={cn(
+                  "px-2.5 py-1 rounded-lg transition-all font-medium text-[11px]",
+                  periodFilter === 'ALL'
+                    ? "bg-background text-foreground font-bold shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                All Time
+              </button>
+              <button
+                onClick={() => setPeriodFilter('THIS_MONTH')}
+                className={cn(
+                  "px-2.5 py-1 rounded-lg transition-all font-medium text-[11px] flex items-center gap-1",
+                  periodFilter === 'THIS_MONTH'
+                    ? "bg-background text-blue-600 dark:text-blue-400 font-bold shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Calendar className="w-3 h-3" />
+                <span>{summary?.presentMonthName || 'Present Month'}</span>
+              </button>
+            </div>
+
             {/* Category Filter Tabs */}
             <div className="flex items-center p-1 rounded-xl bg-secondary border border-border text-xs">
               <button
@@ -372,7 +411,7 @@ export default function PaymentsPage() {
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                All ({allPayments.length})
+                All ({periodFilter === 'THIS_MONTH' ? currentMonthPayments.length : allPayments.length})
               </button>
               <button
                 onClick={() => setCategoryFilter('DEPOSITS')}
@@ -384,7 +423,7 @@ export default function PaymentsPage() {
                 )}
               >
                 <ArrowDownLeft className="w-3 h-3 text-emerald-500" />
-                Deposits ({depositPayments.length})
+                Deposits ({periodFilter === 'THIS_MONTH' ? currentMonthDeposits.length : depositPayments.length})
               </button>
               <button
                 onClick={() => setCategoryFilter('CHARGES')}
@@ -396,7 +435,7 @@ export default function PaymentsPage() {
                 )}
               >
                 <Receipt className="w-3 h-3" />
-                Ad Spend ({chargePayments.length})
+                Ad Spend ({periodFilter === 'THIS_MONTH' ? currentMonthCharges.length : chargePayments.length})
               </button>
             </div>
 
@@ -475,6 +514,11 @@ export default function PaymentsPage() {
                         <div className="flex items-center gap-2">
                           <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
                           <span>{payment.date}</span>
+                          {payment.isCurrentMonth && (
+                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 font-semibold font-sans">
+                              This Month
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -594,20 +638,20 @@ export default function PaymentsPage() {
             </div>
             <div className="space-y-1">
               <h4 className="text-sm font-bold text-foreground">
-                {searchQuery || categoryFilter !== 'ALL' || statusFilter !== 'ALL'
+                {searchQuery || categoryFilter !== 'ALL' || statusFilter !== 'ALL' || periodFilter !== 'ALL'
                   ? 'No transactions match your active filters' 
                   : 'No payment transactions recorded yet'}
               </h4>
               <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                {searchQuery || categoryFilter !== 'ALL' || statusFilter !== 'ALL'
+                {searchQuery || categoryFilter !== 'ALL' || statusFilter !== 'ALL' || periodFilter !== 'ALL'
                   ? 'Try clearing your search query or switching filters to see all recorded transactions.'
                   : `All ad payments for account ${cleanAccountId || ''} are recorded directly from Meta Billing Hub.`}
               </p>
             </div>
             <div className="pt-2 flex items-center justify-center gap-3">
-              {(searchQuery || categoryFilter !== 'ALL' || statusFilter !== 'ALL') && (
+              {(searchQuery || categoryFilter !== 'ALL' || statusFilter !== 'ALL' || periodFilter !== 'ALL') && (
                 <button
-                  onClick={() => { setSearchQuery(''); setStatusFilter('ALL'); setCategoryFilter('ALL'); }}
+                  onClick={() => { setSearchQuery(''); setStatusFilter('ALL'); setCategoryFilter('ALL'); setPeriodFilter('ALL'); }}
                   className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-secondary text-foreground hover:bg-secondary/80 border border-border"
                 >
                   Clear Filters

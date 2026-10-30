@@ -283,6 +283,7 @@ export interface MetaPaymentItem {
   billingReason: string;
   chargeType: string;
   downloadUrl?: string | null;
+  isCurrentMonth?: boolean;
 }
 
 export interface MetaPaymentsResponse {
@@ -293,6 +294,10 @@ export interface MetaPaymentsResponse {
   walletBalance?: number;
   summary: {
     totalPaid: number;
+    presentMonthFundsAdded?: number;
+    presentMonthDepositCount?: number;
+    presentMonthSpend?: number;
+    presentMonthName?: string;
     totalTransactions: number;
     successfulCount: number;
     lastPaymentDate: string | null;
