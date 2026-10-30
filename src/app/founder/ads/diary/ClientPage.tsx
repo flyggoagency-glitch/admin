@@ -276,6 +276,7 @@ export default function DailyDiaryPage() {
         currency={currency}
         accountName={data?.accountName}
         accountId={data?.accountId}
+        walletBalance={data?.walletBalance}
         lastSyncedAt={data?.lastSyncedAt}
         onRefresh={handleRefresh}
         isRefreshing={refreshing}

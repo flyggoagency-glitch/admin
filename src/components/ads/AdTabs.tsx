@@ -97,6 +97,12 @@ export function AdTabs({
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                   Connected: {accountName || accountId || "Meta Ads"}
                 </span>
+                {walletBalance !== undefined && walletBalance !== null && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shadow-xs" title="Official Available Prepaid Ad Balance from Meta">
+                    <Wallet className="w-3.5 h-3.5" />
+                    Available Balance: {formatCurrency(walletBalance, currency)}
+                  </span>
+                )}
                 {unbilledSpend !== undefined && unbilledSpend !== null && unbilledSpend > 0 && (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-secondary text-foreground border border-border shadow-xs" title="Amount spent since last payment threshold">
                     <Receipt className="w-3.5 h-3.5 text-muted-foreground" />

@@ -33,8 +33,15 @@ export interface MetaStatusResponse {
     balance?: string;
     spend_cap?: string;
     amount_spent?: string;
+    is_prepay_account?: boolean;
+    funding_source_details?: {
+      id?: string;
+      display_string?: string;
+      type?: number;
+    };
   } | null;
   currency: string;
+  walletBalance?: number;
   status: 'connected' | 'disconnected' | 'expired' | 'error';
   lastError?: string | null;
   adAccounts: Array<{
@@ -47,6 +54,12 @@ export interface MetaStatusResponse {
     balance?: string;
     spend_cap?: string;
     amount_spent?: string;
+    is_prepay_account?: boolean;
+    funding_source_details?: {
+      id?: string;
+      display_string?: string;
+      type?: number;
+    };
   }>;
   autoSyncEnabled?: boolean;
 }

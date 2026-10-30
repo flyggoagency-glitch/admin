@@ -4,6 +4,7 @@ import {
   fetchCampaignsWithInsights, 
   fetchAccountOverallInsights, 
   fetchDailyPerformanceTrends,
+  extractWalletBalance,
   MetaCampaign 
 } from '@/lib/meta';
 
@@ -147,7 +148,7 @@ export async function GET(request: Request) {
     };
 
     const selectedAccount = state.adAccounts?.find(a => a.id === state.selectedAccountId);
-    const walletBalance = selectedAccount?.balance ? parseFloat(selectedAccount.balance) / 100 : 0;
+    const walletBalance = extractWalletBalance(selectedAccount);
 
     return NextResponse.json({
       connected: true,

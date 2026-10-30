@@ -22,16 +22,24 @@ export async function POST() {
       );
     }
 
-    const [campaigns, overview, trends] = await Promise.all([
+    const [campaigns, overview, trends, liveAccountDetails] = await Promise.all([
       fetchCampaignsWithInsights(state.selectedAccountId, state.accessToken, 'maximum'),
       fetchAccountOverallInsights(state.selectedAccountId, state.accessToken, 'maximum'),
       fetchDailyPerformanceTrends(state.selectedAccountId, state.accessToken, 'last_30d'),
+      fetch(`https://graph.facebook.com/v21.0/${state.selectedAccountId}?fields=id,account_id,name,account_status,currency,timezone_name,balance,spend_cap,amount_spent,is_prepay_account,funding_source_details&access_token=${state.accessToken}`)
+        .then(r => r.json())
+        .catch(() => null),
     ]);
+
+    const updatedAccounts = liveAccountDetails && !liveAccountDetails.error
+      ? (state.adAccounts || []).map(a => a.id === state.selectedAccountId ? { ...a, ...liveAccountDetails } : a)
+      : state.adAccounts;
 
     await saveStoredMetaState({
       lastSyncAt: Date.now(),
       status: 'connected',
       lastError: null,
+      adAccounts: updatedAccounts,
       cachedCampaigns: campaigns,
       cachedOverview: overview,
       cachedDailyTrends: trends,

@@ -41,6 +41,11 @@ export interface MetaAdAccount {
   spend_cap?: string;
   amount_spent?: string;
   is_prepay_account?: boolean;
+  funding_source_details?: {
+    id?: string;
+    display_string?: string;
+    type?: number;
+  };
 }
 
 export interface MetaCampaign {
@@ -196,7 +201,7 @@ export async function exchangeCodeForLongLivedToken(
  */
 export async function fetchAccessibleAdAccounts(accessToken: string): Promise<MetaAdAccount[]> {
   const url = `https://graph.facebook.com/${META_GRAPH_API_VERSION}/me/adaccounts?` + new URLSearchParams({
-    fields: 'id,account_id,name,account_status,currency,timezone_name,balance,spend_cap',
+    fields: 'id,account_id,name,account_status,currency,timezone_name,balance,spend_cap,amount_spent,is_prepay_account,funding_source_details',
     limit: '50',
     access_token: accessToken,
   }).toString();
@@ -217,6 +222,9 @@ export async function fetchAccessibleAdAccounts(accessToken: string): Promise<Me
     timezone_name: acc.timezone_name || 'Asia/Kolkata',
     balance: acc.balance,
     spend_cap: acc.spend_cap,
+    amount_spent: acc.amount_spent,
+    is_prepay_account: acc.is_prepay_account,
+    funding_source_details: acc.funding_source_details,
   }));
 }
 
@@ -492,3 +500,36 @@ export function parseMetaAmount(amountRaw?: string | number | null): number {
 }
 
 export const parseWalletBalance = parseMetaAmount;
+
+/**
+ * Extracts real available wallet/prepaid balance from Meta Ad Account
+ * Accurately parses funding_source_details.display_string (e.g. "Available balance (₹5.43 INR)")
+ * or spend_cap - amount_spent for prepay accounts.
+ */
+export function extractWalletBalance(account?: any): number {
+  if (!account) return 0;
+
+  // 1. Primary: Extract from official funding_source_details.display_string
+  const displayString = account.funding_source_details?.display_string;
+  if (displayString) {
+    // Matches e.g. "Available balance (₹5.43 INR)" or "(5.43)"
+    const match = displayString.match(/([0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?)/);
+    if (match) {
+      const cleaned = match[1].replace(/,/g, '');
+      const parsed = parseFloat(cleaned);
+      if (!isNaN(parsed)) return parsed;
+    }
+  }
+
+  // 2. Secondary fallback for prepay account: spend_cap - amount_spent
+  if (account.is_prepay_account && account.spend_cap && account.amount_spent) {
+    const cap = parseFloat(account.spend_cap) / 100;
+    const spent = parseFloat(account.amount_spent) / 100;
+    const remaining = cap - spent;
+    if (remaining >= 0) {
+      return parseFloat(remaining.toFixed(2));
+    }
+  }
+
+  return 0;
+}

@@ -33,7 +33,7 @@ import {
 } from 'recharts';
 import { AdTabs } from '@/components/ads/AdTabs';
 import { fetchMetaStatus, fetchMetaData, triggerMetaSync, MetaStatusResponse, MetaDataResponse } from '@/lib/meta-client';
-import { formatCurrency, formatCompactNumber, parseMetaAmount } from '@/lib/meta';
+import { formatCurrency, formatCompactNumber, parseMetaAmount, extractWalletBalance } from '@/lib/meta';
 import { cn } from '@/lib/utils';
 
 export default function AdsOverviewPage() {
@@ -79,7 +79,8 @@ export default function AdsOverviewPage() {
   const currency = status?.currency || data?.currency || 'INR';
   const connected = status?.connected ?? false;
   const overview = data?.overview;
-  const unbilledSpend = parseMetaAmount(status?.selectedAccount?.balance);
+  const walletBalance = status?.walletBalance ?? extractWalletBalance(status?.selectedAccount);
+  const lifetimeAmountSpent = status?.selectedAccount?.amount_spent ? parseMetaAmount(status.selectedAccount.amount_spent) : (overview?.spend || 0);
   const spendCap = status?.selectedAccount?.spend_cap ? parseMetaAmount(status.selectedAccount.spend_cap) : null;
 
   // Compute status summary breakdown
@@ -111,7 +112,7 @@ export default function AdsOverviewPage() {
         accountName={status?.selectedAccount?.name}
         accountId={status?.selectedAccount?.account_id}
         currency={currency}
-        unbilledSpend={unbilledSpend}
+        walletBalance={walletBalance}
         lastSyncedAt={data?.lastSyncedAt || status?.lastSyncAt}
         onRefresh={handleRefresh}
         isRefreshing={refreshing}
@@ -191,29 +192,29 @@ export default function AdsOverviewPage() {
         )}
       </div>
 
-      {/* Meta Ad Account Billing & Current Unbilled Spend Banner */}
+      {/* Meta Ad Wallet & Available Funds Banner */}
       {connected && status?.selectedAccount && (
-        <div className="bg-gradient-to-r from-blue-500/10 via-card to-secondary/30 border border-blue-500/30 rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
+        <div className="bg-gradient-to-r from-emerald-500/10 via-card to-secondary/30 border border-emerald-500/30 rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 border border-blue-500/30 shadow-sm">
-              <Receipt className="w-7 h-7" />
+            <div className="w-14 h-14 rounded-2xl bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-500/30 shadow-sm">
+              <Wallet className="w-7 h-7" />
             </div>
             <div className="space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                  Current Unbilled Spend (Amount Spent)
+                  Total Amount Available in Wallet
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30">
-                  <CreditCard className="w-3 h-3" />
-                  POSTPAID CARD BILLING
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  PREPAID AD BALANCE
                 </span>
               </div>
               <div className="flex items-baseline gap-2.5">
                 <span className="text-4xl font-black tracking-tight text-foreground font-mono">
-                  {formatCurrency(unbilledSpend, currency)}
+                  {formatCurrency(walletBalance, currency)}
                 </span>
                 <span className="text-xs text-muted-foreground font-medium">
-                  spent since last payment threshold (pending billing)
+                  available for ads delivery
                 </span>
               </div>
             </div>
@@ -224,9 +225,12 @@ export default function AdsOverviewPage() {
               <div className="text-muted-foreground">
                 Account: <span className="text-foreground font-bold">{status.selectedAccount.name}</span>
               </div>
+              <div className="text-[11px] text-muted-foreground">
+                Lifetime Spend: <span className="font-mono font-semibold text-foreground">{formatCurrency(lifetimeAmountSpent, currency)}</span>
+              </div>
               {spendCap !== null && spendCap > 0 && (
                 <div className="text-[11px] text-muted-foreground">
-                  Account Spend Cap: <span className="font-mono font-semibold text-foreground">{formatCurrency(spendCap, currency)}</span>
+                  Spend Cap: <span className="font-mono font-semibold text-foreground">{formatCurrency(spendCap, currency)}</span>
                 </div>
               )}
             </div>
@@ -237,7 +241,7 @@ export default function AdsOverviewPage() {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-sm shrink-0"
             >
-              <span>Manage Billing in Meta</span>
+              <span>Manage Wallet &amp; Billing</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </a>
           </div>
@@ -246,19 +250,19 @@ export default function AdsOverviewPage() {
 
       {/* Primary KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-        {/* Unbilled Spend Card */}
-        <div className="bg-card border border-blue-500/30 rounded-xl p-5 shadow-sm bg-gradient-to-br from-card to-blue-500/5">
+        {/* Available Wallet Balance Card */}
+        <div className="bg-card border border-emerald-500/30 rounded-xl p-5 shadow-sm bg-gradient-to-br from-card to-emerald-500/5">
           <div className="flex items-center justify-between text-muted-foreground mb-2">
-            <span className="text-xs font-medium text-blue-600 dark:text-blue-400 font-semibold">Unbilled Ad Spend</span>
-            <div className="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center text-xs font-bold">
-              <Receipt className="w-4 h-4" />
+            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 font-semibold">Available in Wallet</span>
+            <div className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xs font-bold">
+              <Wallet className="w-4 h-4" />
             </div>
           </div>
           <div className="text-2xl font-bold tracking-tight text-foreground font-mono">
-            {loading ? '...' : formatCurrency(unbilledSpend, currency)}
+            {loading ? '...' : formatCurrency(walletBalance, currency)}
           </div>
           <p className="text-[11px] text-muted-foreground mt-1">
-            Spent since last payment threshold
+            Official prepaid balance in wallet
           </p>
         </div>
         {/* 1. Total Spend */}

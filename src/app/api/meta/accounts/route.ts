@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 import { getStoredMetaState, saveStoredMetaState, clearStoredMetaState } from '@/lib/meta-store';
-import { fetchCampaignsWithInsights, fetchAccountOverallInsights, fetchDailyPerformanceTrends } from '@/lib/meta';
+import { 
+  fetchCampaignsWithInsights, 
+  fetchAccountOverallInsights, 
+  fetchDailyPerformanceTrends,
+  extractWalletBalance 
+} from '@/lib/meta';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,13 +19,26 @@ export async function GET() {
         const u = `https://graph.facebook.com/v21.0/${state.selectedAccountId}?fields=id,account_id,name,account_status,currency,timezone_name,balance,spend_cap,amount_spent,is_prepay_account,funding_source_details&access_token=${state.accessToken}`;
         const metaRes = await fetch(u);
         liveAccountDetails = await metaRes.json();
-        console.log('[META AD ACCOUNT RAW DETAILS]:', JSON.stringify(liveAccountDetails, null, 2));
+        if (liveAccountDetails && !liveAccountDetails.error) {
+          const updatedAccounts = (state.adAccounts || []).map(a => 
+            a.id === state.selectedAccountId ? { ...a, ...liveAccountDetails } : a
+          );
+          await saveStoredMetaState({
+            adAccounts: updatedAccounts,
+          });
+        }
       } catch (err: any) {
         console.warn('Could not fetch live ad account details:', err.message);
       }
     }
 
     const selectedAccount = state.adAccounts?.find(a => a.id === state.selectedAccountId) || null;
+    const mergedAccount = liveAccountDetails && !liveAccountDetails.error ? {
+      ...selectedAccount,
+      ...liveAccountDetails,
+    } : selectedAccount;
+
+    const walletBalance = extractWalletBalance(mergedAccount);
 
     // Check if token has expired
     const isExpired = state.tokenExpiresAt ? Date.now() > state.tokenExpiresAt : false;
@@ -31,11 +49,9 @@ export async function GET() {
       connectedAt: state.connectedAt,
       lastSyncAt: state.lastSyncAt,
       selectedAccountId: state.selectedAccountId,
-      selectedAccount: liveAccountDetails && !liveAccountDetails.error ? {
-        ...selectedAccount,
-        ...liveAccountDetails,
-      } : selectedAccount,
-      currency: selectedAccount?.currency || state.currency || 'INR',
+      selectedAccount: mergedAccount,
+      walletBalance,
+      currency: mergedAccount?.currency || state.currency || 'INR',
       status: currentStatus,
       lastError: state.lastError,
       adAccounts: state.adAccounts || [],
