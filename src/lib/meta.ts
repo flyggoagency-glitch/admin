@@ -484,9 +484,11 @@ export function formatCompactNumber(num: number): string {
 /**
  * Parses Meta Marketing API currency offset (cents/paise) to float (divided by 100)
  */
-export function parseWalletBalance(balanceRaw?: string | number | null): number {
-  if (balanceRaw === undefined || balanceRaw === null || balanceRaw === '') return 0;
-  const num = typeof balanceRaw === 'string' ? parseFloat(balanceRaw) : balanceRaw;
+export function parseMetaAmount(amountRaw?: string | number | null): number {
+  if (amountRaw === undefined || amountRaw === null || amountRaw === '') return 0;
+  const num = typeof amountRaw === 'string' ? parseFloat(amountRaw) : amountRaw;
   if (isNaN(num)) return 0;
   return parseFloat((num / 100).toFixed(2));
 }
+
+export const parseWalletBalance = parseMetaAmount;

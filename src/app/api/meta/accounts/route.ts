@@ -8,6 +8,18 @@ export async function GET() {
   try {
     const state = await getStoredMetaState();
 
+    let liveAccountDetails: any = null;
+    if (state.connected && state.accessToken && state.selectedAccountId) {
+      try {
+        const u = `https://graph.facebook.com/v21.0/${state.selectedAccountId}?fields=id,account_id,name,account_status,currency,timezone_name,balance,spend_cap,amount_spent,is_prepay_account,funding_source_details&access_token=${state.accessToken}`;
+        const metaRes = await fetch(u);
+        liveAccountDetails = await metaRes.json();
+        console.log('[META AD ACCOUNT RAW DETAILS]:', JSON.stringify(liveAccountDetails, null, 2));
+      } catch (err: any) {
+        console.warn('Could not fetch live ad account details:', err.message);
+      }
+    }
+
     const selectedAccount = state.adAccounts?.find(a => a.id === state.selectedAccountId) || null;
 
     // Check if token has expired
@@ -19,13 +31,17 @@ export async function GET() {
       connectedAt: state.connectedAt,
       lastSyncAt: state.lastSyncAt,
       selectedAccountId: state.selectedAccountId,
-      selectedAccount,
+      selectedAccount: liveAccountDetails && !liveAccountDetails.error ? {
+        ...selectedAccount,
+        ...liveAccountDetails,
+      } : selectedAccount,
       currency: selectedAccount?.currency || state.currency || 'INR',
       status: currentStatus,
       lastError: state.lastError,
       adAccounts: state.adAccounts || [],
       autoSyncEnabled: state.autoSyncEnabled ?? true,
       tokenExpiresAt: state.tokenExpiresAt,
+      rawMetaDetails: liveAccountDetails,
     });
   } catch (error: any) {
     return NextResponse.json(

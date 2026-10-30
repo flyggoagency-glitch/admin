@@ -14,7 +14,8 @@ import {
   AlertCircle, 
   ExternalLink,
   BookOpen,
-  Wallet
+  Wallet,
+  Receipt
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/lib/meta';
@@ -26,6 +27,7 @@ export interface AdTabsProps {
   accountName?: string;
   accountId?: string;
   currency?: string;
+  unbilledSpend?: number | null;
   walletBalance?: number | null;
   lastSyncedAt?: number | null;
   onRefresh?: () => Promise<void> | void;
@@ -39,6 +41,7 @@ export function AdTabs({
   accountName,
   accountId,
   currency = "INR",
+  unbilledSpend,
   walletBalance,
   lastSyncedAt,
   onRefresh,
@@ -94,10 +97,10 @@ export function AdTabs({
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                   Connected: {accountName || accountId || "Meta Ads"}
                 </span>
-                {walletBalance !== undefined && walletBalance !== null && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-primary/10 text-primary border border-primary/20 shadow-xs">
-                    <Wallet className="w-3.5 h-3.5" />
-                    Wallet: {formatCurrency(walletBalance, currency)}
+                {unbilledSpend !== undefined && unbilledSpend !== null && unbilledSpend > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-secondary text-foreground border border-border shadow-xs" title="Amount spent since last payment threshold">
+                    <Receipt className="w-3.5 h-3.5 text-muted-foreground" />
+                    Unbilled Spend: {formatCurrency(unbilledSpend, currency)}
                   </span>
                 )}
               </>
