@@ -194,35 +194,39 @@ export async function saveMetaConfig(config: { appId: string; appSecret?: string
   return res.json();
 }
 
+export interface MetaDiaryDayMetrics {
+  date: string;
+  isToday?: boolean;
+  hasActiveAds: boolean;
+  activeAdsCount: number;
+  totalSpendTillNow: number;
+  chatsStarted: number;
+  impressions: number;
+  clicks: number;
+  ctr: number;
+  costPerChat: number;
+  activeCampaigns: Array<{
+    id: string;
+    name: string;
+    status: string;
+    objective: string;
+    dailyBudget?: string;
+    spendToday: number;
+    chatsStartedToday: number;
+    costPerChatToday: number;
+    clicksToday: number;
+    impressionsToday: number;
+  }>;
+}
+
 export interface MetaDiaryResponse {
   connected: boolean;
   currency: string;
   accountName?: string;
   accountId?: string;
   lastSyncedAt?: number | null;
-  today: {
-    date: string;
-    hasActiveAds: boolean;
-    activeAdsCount: number;
-    totalSpendTillNow: number;
-    chatsStarted: number;
-    impressions: number;
-    clicks: number;
-    ctr: number;
-    costPerChat: number;
-    activeCampaigns: Array<{
-      id: string;
-      name: string;
-      status: string;
-      objective: string;
-      dailyBudget?: string;
-      spendToday: number;
-      chatsStartedToday: number;
-      costPerChatToday: number;
-      clicksToday: number;
-      impressionsToday: number;
-    }>;
-  };
+  selectedDate?: MetaDiaryDayMetrics;
+  today: MetaDiaryDayMetrics;
   dailyLogs: Array<{
     date: string;
     hasActiveAds: boolean;
@@ -234,9 +238,10 @@ export interface MetaDiaryResponse {
   }>;
 }
 
-export async function fetchMetaDiary(): Promise<MetaDiaryResponse> {
+export async function fetchMetaDiary(date?: string): Promise<MetaDiaryResponse> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/meta/diary', {
+  const url = date ? `/api/meta/diary?date=${encodeURIComponent(date)}` : '/api/meta/diary';
+  const res = await fetch(url, {
     method: 'GET',
     headers,
   });

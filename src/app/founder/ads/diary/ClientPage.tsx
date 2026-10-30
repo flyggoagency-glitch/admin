@@ -12,10 +12,12 @@ import {
   RefreshCw, 
   Layers, 
   Calendar,
+  CalendarDays,
   Radio,
-  Search,
   ExternalLink,
-  ChevronRight
+  ChevronRight,
+  RotateCcw,
+  Eye
 } from 'lucide-react';
 import { AdTabs } from '@/components/ads/AdTabs';
 import { 
@@ -27,27 +29,55 @@ import { formatCurrency, formatCompactNumber } from '@/lib/meta';
 import { cn } from '@/lib/utils';
 
 export default function DailyDiaryPage() {
+  const todayStr = new Date().toISOString().split('T')[0];
+  const yesterdayStr = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+
   const [data, setData] = useState<MetaDiaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [dateLoading, setDateLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  const [historyDateFilter, setHistoryDateFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  const loadDiaryData = async () => {
+  const loadDiaryData = async (date: string = todayStr) => {
     try {
-      const res = await fetchMetaDiary();
+      const res = await fetchMetaDiary(date);
       setData(res);
+      if (res.selectedDate?.date) {
+        setSelectedDate(res.selectedDate.date);
+      }
     } catch (err: any) {
       console.error('Failed to load Daily Diary:', err);
     } finally {
       setLoading(false);
+      setDateLoading(false);
     }
   };
 
   useEffect(() => {
-    loadDiaryData();
+    loadDiaryData(todayStr);
   }, []);
+
+  const handleSelectDate = async (newDate: string) => {
+    if (!newDate || newDate === selectedDate) return;
+    setSelectedDate(newDate);
+    setDateLoading(true);
+    setNotification(null);
+    try {
+      const res = await fetchMetaDiary(newDate);
+      setData(res);
+    } catch (err: any) {
+      console.error('Failed to load diary for date:', newDate, err);
+      setNotification({
+        type: 'error',
+        message: `Failed to load ad data for ${newDate}. Please try again.`,
+      });
+    } finally {
+      setDateLoading(false);
+    }
+  };
 
   const handleRefresh = async () => {
     if (refreshing) return;
@@ -55,10 +85,12 @@ export default function DailyDiaryPage() {
     setNotification(null);
     try {
       await triggerMetaSync();
-      await loadDiaryData();
+      await loadDiaryData(selectedDate);
       setNotification({
         type: 'success',
-        message: "Refreshed today's live ad performance and customer chats from Meta!",
+        message: selectedDate === todayStr 
+          ? "Refreshed today's live ad performance and customer chats from Meta!"
+          : `Refreshed advertising data for ${formatDateLabel(selectedDate)}!`,
       });
     } catch (err: any) {
       setNotification({
@@ -70,33 +102,36 @@ export default function DailyDiaryPage() {
     }
   };
 
-  const today = data?.today;
+  const isViewingToday = selectedDate === todayStr;
+  const isViewingYesterday = selectedDate === yesterdayStr;
+
+  const activeDay = data?.selectedDate || data?.today;
   const currency = data?.currency || 'INR';
-  const hasActiveAds = today?.hasActiveAds ?? false;
-  const activeAdsCount = today?.activeAdsCount ?? 0;
-  const totalSpendTillNow = today?.totalSpendTillNow ?? 0;
-  const chatsStarted = today?.chatsStarted ?? 0;
-  const costPerChat = today?.costPerChat ?? 0;
+  const hasActiveAds = activeDay?.hasActiveAds ?? false;
+  const activeAdsCount = activeDay?.activeAdsCount ?? 0;
+  const totalSpendTillNow = activeDay?.totalSpendTillNow ?? 0;
+  const chatsStarted = activeDay?.chatsStarted ?? 0;
+  const costPerChat = activeDay?.costPerChat ?? 0;
+  const clicks = activeDay?.clicks ?? 0;
+  const impressions = activeDay?.impressions ?? 0;
+  const activeCampaigns = activeDay?.activeCampaigns ?? [];
 
   // Filter historical logs
   const filteredLogs = (data?.dailyLogs || []).filter((log) => {
-    const matchesSearch = log.date.includes(searchQuery);
+    const matchesDate = historyDateFilter ? log.date === historyDateFilter : true;
     const matchesStatus = 
       statusFilter === 'all' 
         ? true 
         : statusFilter === 'active' 
         ? log.hasActiveAds 
         : !log.hasActiveAds;
-    return matchesSearch && matchesStatus;
+    return matchesDate && matchesStatus;
   });
 
-  const formatDateLabel = (dateStr: string) => {
+  function formatDateLabel(dateStr: string) {
     if (!dateStr) return '';
-    const todayStr = new Date().toISOString().split('T')[0];
-    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
-    
     if (dateStr === todayStr) return 'Today';
-    if (dateStr === yesterday) return 'Yesterday';
+    if (dateStr === yesterdayStr) return 'Yesterday';
 
     const d = new Date(dateStr);
     return isNaN(d.getTime()) ? dateStr : d.toLocaleDateString('en-IN', {
@@ -104,14 +139,30 @@ export default function DailyDiaryPage() {
       month: 'short',
       day: 'numeric',
     });
-  };
+  }
+
+  function formatFullDate(dateStr: string) {
+    if (!dateStr) return '';
+    const d = new Date(dateStr);
+    const dateFormatted = isNaN(d.getTime()) 
+      ? dateStr 
+      : d.toLocaleDateString('en-IN', {
+          weekday: 'long',
+          month: 'long',
+          day: 'numeric',
+          year: 'numeric',
+        });
+    if (dateStr === todayStr) return `${dateFormatted} (Today)`;
+    if (dateStr === yesterdayStr) return `${dateFormatted} (Yesterday)`;
+    return dateFormatted;
+  }
 
   return (
     <div className="space-y-6 pb-12">
       {/* Top Navigation & Status Tabs */}
       <AdTabs 
         title="Ad Daily Diary"
-        description="Daily advertising log: active status for today, spend till now, and customer chats initiated."
+        description="Daily advertising log: active status for selected date, spend till now, and customer chats initiated."
         connected={data?.connected} 
         currency={currency}
         accountName={data?.accountName}
@@ -155,7 +206,7 @@ export default function DailyDiaryPage() {
               Meta Ads Account Not Connected
             </h3>
             <p className="text-xs text-muted-foreground">
-              Connect your Meta advertising account to track today's live active campaigns, hourly spend pacing, and incoming WhatsApp &amp; Instagram chats.
+              Connect your Meta advertising account to track live active campaigns, hourly spend pacing, and incoming WhatsApp &amp; Instagram chats.
             </p>
           </div>
           <Link
@@ -167,41 +218,125 @@ export default function DailyDiaryPage() {
         </div>
       )}
 
-      {/* TODAY'S HEADLINE SECTION (The 3 Core Questions) */}
+      {/* DATE SELECTION CONTROL BAR */}
+      <div className="bg-card border border-border rounded-2xl p-4 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2 pr-2 text-foreground font-bold text-xs uppercase tracking-wide">
+            <CalendarDays className="w-4 h-4 text-primary shrink-0" />
+            <span>Select Date:</span>
+          </div>
+
+          {/* Quick Preset: Today */}
+          <button
+            onClick={() => handleSelectDate(todayStr)}
+            disabled={dateLoading}
+            className={cn(
+              "px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all inline-flex items-center gap-1.5 shadow-sm",
+              isViewingToday 
+                ? "bg-primary text-primary-foreground ring-2 ring-primary/20" 
+                : "bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border"
+            )}
+          >
+            <span className={cn("w-2 h-2 rounded-full", isViewingToday ? "bg-white animate-pulse" : "bg-emerald-500")} />
+            Today (Live)
+          </button>
+
+          {/* Quick Preset: Yesterday */}
+          <button
+            onClick={() => handleSelectDate(yesterdayStr)}
+            disabled={dateLoading}
+            className={cn(
+              "px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all shadow-sm",
+              isViewingYesterday 
+                ? "bg-primary text-primary-foreground ring-2 ring-primary/20" 
+                : "bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border"
+            )}
+          >
+            Yesterday
+          </button>
+
+          {/* Interactive Date Picker */}
+          <div className="flex items-center gap-1.5 bg-background border border-border rounded-xl px-2.5 py-1 shadow-inner focus-within:ring-2 focus-within:ring-ring">
+            <span className="text-[11px] text-muted-foreground font-medium">Custom:</span>
+            <input
+              type="date"
+              max={todayStr}
+              value={selectedDate}
+              onChange={(e) => {
+                if (e.target.value) handleSelectDate(e.target.value);
+              }}
+              disabled={dateLoading}
+              className="bg-transparent text-xs text-foreground font-mono focus:outline-none cursor-pointer"
+            />
+          </div>
+        </div>
+
+        {/* Viewing Status & Actions */}
+        <div className="flex items-center justify-between lg:justify-end gap-3 pt-2 lg:pt-0 border-t lg:border-t-0 border-border">
+          {dateLoading ? (
+            <span className="inline-flex items-center gap-2 text-xs font-medium text-primary">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              Loading {selectedDate}...
+            </span>
+          ) : (
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs text-muted-foreground">Viewing:</span>
+              <span className="text-xs font-bold text-foreground bg-secondary px-3 py-1 rounded-lg border border-border">
+                {formatDateLabel(selectedDate)} ({selectedDate})
+              </span>
+              {!isViewingToday && (
+                <button
+                  onClick={() => handleSelectDate(todayStr)}
+                  className="inline-flex items-center gap-1 text-xs text-primary hover:underline font-semibold ml-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Back to Today
+                </button>
+              )}
+            </div>
+          )}
+
+          <button
+            onClick={handleRefresh}
+            disabled={refreshing || dateLoading || !data?.connected}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border transition-colors disabled:opacity-50 shadow-sm shrink-0"
+          >
+            <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin text-primary")} />
+            {refreshing ? 'Syncing...' : 'Sync Meta'}
+          </button>
+        </div>
+      </div>
+
+      {/* ACTIVE DATE HEADLINE SECTION */}
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-secondary text-foreground border border-border">
-              <BookOpen className="w-5 h-5" />
+              <BookOpen className="w-5 h-5 text-primary" />
             </div>
             <div>
               <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
-                Today's Ad Diary
+                {isViewingToday ? "Today's Ad Diary" : `Ad Diary for ${formatDateLabel(selectedDate)}`}
                 <span className="text-xs font-normal text-muted-foreground bg-secondary px-2.5 py-0.5 rounded-full border border-border">
-                  {new Date().toLocaleDateString('en-IN', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+                  {formatFullDate(selectedDate)}
                 </span>
               </h2>
-              <p className="text-xs text-muted-foreground">Real-time status of active ads, today's spend pacing, and customer chats initiated.</p>
+              <p className="text-xs text-muted-foreground">
+                {isViewingToday 
+                  ? "Real-time status of active ads, today's spend pacing, and customer chats initiated."
+                  : `Historical ad performance log and messaging conversations for ${formatDateLabel(selectedDate)}.`}
+              </p>
             </div>
           </div>
-
-          <button
-            onClick={handleRefresh}
-            disabled={refreshing || !data?.connected}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border transition-colors disabled:opacity-50 shadow-sm"
-          >
-            <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin text-primary")} />
-            {refreshing ? 'Refreshing...' : 'Refresh Today'}
-          </button>
         </div>
 
         {/* 3 Main KPI Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {/* Card 1: If there are active ads for today */}
+          {/* Card 1: Active Ads */}
           <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                1. Active Ads Today
+                1. {isViewingToday ? 'Active Ads Today' : `Active Ads (${formatDateLabel(selectedDate)})`}
               </span>
               <div className="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                 <Flame className="w-4 h-4" />
@@ -212,8 +347,8 @@ export default function DailyDiaryPage() {
               <div>
                 {hasActiveAds ? (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    RUNNING TODAY
+                    <span className={cn("w-2 h-2 rounded-full bg-emerald-500", isViewingToday && "animate-pulse")} />
+                    {isViewingToday ? 'RUNNING TODAY' : 'ADS DELIVERED'}
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-secondary text-muted-foreground border border-border">
@@ -223,23 +358,25 @@ export default function DailyDiaryPage() {
                 )}
               </div>
               <p className="text-3xl font-black tracking-tight text-foreground">
-                {activeAdsCount} {activeAdsCount === 1 ? 'Campaign' : 'Campaigns'} Active
+                {activeAdsCount} {activeAdsCount === 1 ? 'Campaign' : 'Campaigns'} {isViewingToday ? 'Active' : 'Delivered'}
               </p>
             </div>
 
             <div className="text-xs text-muted-foreground border-t border-border pt-3 flex items-center justify-between">
               <span>Delivery Status</span>
               <span className={cn("font-medium", hasActiveAds ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground")}>
-                {hasActiveAds ? `${activeAdsCount} live campaigns delivering` : 'All campaigns paused'}
+                {hasActiveAds 
+                  ? (isViewingToday ? `${activeAdsCount} live campaigns delivering` : `${activeAdsCount} campaigns spent on this date`) 
+                  : 'No active ad delivery recorded'}
               </span>
             </div>
           </div>
 
-          {/* Card 2: Till how much spended */}
+          {/* Card 2: Spend Till Now / Day Spend */}
           <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                2. Spend Till Now (Today)
+                2. {isViewingToday ? 'Spend Till Now (Today)' : `Total Spend (${formatDateLabel(selectedDate)})`}
               </span>
               <div className="p-2 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
                 <IndianRupee className="w-4 h-4" />
@@ -251,23 +388,23 @@ export default function DailyDiaryPage() {
                 {formatCurrency(totalSpendTillNow, currency)}
               </p>
               <p className="text-xs text-muted-foreground">
-                Amount spent so far today ({currency})
+                {isViewingToday ? `Amount spent so far today (${currency})` : `Total amount spent on this day (${currency})`}
               </p>
             </div>
 
             <div className="text-xs text-muted-foreground border-t border-border pt-3 flex items-center justify-between">
               <span>Traffic Generated</span>
               <span className="font-mono text-foreground font-medium">
-                {formatCompactNumber(today?.clicks || 0)} clicks • {formatCompactNumber(today?.impressions || 0)} views
+                {formatCompactNumber(clicks)} clicks • {formatCompactNumber(impressions)} views
               </span>
             </div>
           </div>
 
-          {/* Card 3: How many chats started */}
+          {/* Card 3: Chats Started */}
           <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                3. Chats Started Today
+                3. {isViewingToday ? 'Chats Started Today' : `Chats Started (${formatDateLabel(selectedDate)})`}
               </span>
               <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                 <MessageSquare className="w-4 h-4" />
@@ -298,24 +435,30 @@ export default function DailyDiaryPage() {
         </div>
       </div>
 
-      {/* ACTIVE CAMPAIGNS BREAKDOWN FOR TODAY */}
+      {/* CAMPAIGNS BREAKDOWN FOR SELECTED DATE */}
       <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-4">
         <div className="flex items-center justify-between border-b border-border pb-4">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-xl bg-secondary text-foreground border border-border">
-              <Layers className="w-4 h-4" />
+              <Layers className="w-4 h-4 text-primary" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-foreground">Active Ads Running Today</h3>
-              <p className="text-xs text-muted-foreground">Live breakdown of individual campaigns currently spending and generating chats today</p>
+              <h3 className="text-base font-bold text-foreground">
+                {isViewingToday ? 'Active Ads Running Today' : `Ads Delivering on ${formatFullDate(selectedDate)}`}
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                {isViewingToday 
+                  ? 'Live breakdown of individual campaigns currently spending and generating customer chats today'
+                  : `Breakdown of campaigns that ran, spent, or generated chats on ${formatDateLabel(selectedDate)}`}
+              </p>
             </div>
           </div>
           <span className="text-xs font-semibold bg-secondary text-foreground px-3 py-1 rounded-full border border-border">
-            {today?.activeCampaigns.length || 0} Campaigns Active
+            {activeCampaigns.length} {activeCampaigns.length === 1 ? 'Campaign' : 'Campaigns'}
           </span>
         </div>
 
-        {today?.activeCampaigns && today.activeCampaigns.length > 0 ? (
+        {activeCampaigns.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-secondary/40 text-muted-foreground uppercase text-[10px] tracking-wider border-b border-border">
@@ -323,14 +466,14 @@ export default function DailyDiaryPage() {
                   <th className="py-3 px-4">Campaign Name</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4">Daily Budget</th>
-                  <th className="py-3 px-4">Today's Spend</th>
+                  <th className="py-3 px-4">{isViewingToday ? "Today's Spend" : "Day's Spend"}</th>
                   <th className="py-3 px-4">Chats Started</th>
                   <th className="py-3 px-4">Cost / Chat</th>
                   <th className="py-3 px-4">Clicks</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border font-mono text-muted-foreground">
-                {today.activeCampaigns.map((camp) => (
+                {activeCampaigns.map((camp) => (
                   <tr key={camp.id} className="hover:bg-secondary/20 transition-colors">
                     <td className="py-3.5 px-4 font-sans font-medium text-foreground">
                       <div>
@@ -340,8 +483,8 @@ export default function DailyDiaryPage() {
                     </td>
                     <td className="py-3.5 px-4 font-sans">
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                        ACTIVE
+                        <span className={cn("w-1.5 h-1.5 rounded-full bg-emerald-500", isViewingToday && "animate-pulse")} />
+                        {camp.status || 'ACTIVE'}
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-foreground font-medium">
@@ -369,35 +512,41 @@ export default function DailyDiaryPage() {
         ) : (
           <div className="py-8 text-center bg-secondary/20 rounded-xl border border-dashed border-border space-y-2">
             <Radio className="w-8 h-8 text-muted-foreground mx-auto" />
-            <p className="text-sm font-semibold text-foreground">No active ads are currently delivering today</p>
+            <p className="text-sm font-semibold text-foreground">
+              {isViewingToday 
+                ? 'No active ads are currently delivering today'
+                : `No active ads delivered on ${formatDateLabel(selectedDate)}`}
+            </p>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-              Either all campaigns are paused in Meta Ads Manager, or no advertising budget has been allocated for today.
+              {isViewingToday 
+                ? 'Either all campaigns are paused in Meta Ads Manager, or no advertising budget has been allocated for today.'
+                : `No spend or campaign delivery was recorded for ${selectedDate}. Select another date from the controls above.`}
             </p>
           </div>
         )}
       </div>
 
-      {/* HISTORICAL DAILY DIARY (PAST DAYS LOG) */}
+      {/* HISTORICAL DAILY DIARY (PAST 30 DAYS LOG) */}
       <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-xl bg-secondary text-foreground border border-border">
-              <Calendar className="w-4 h-4" />
+              <Calendar className="w-4 h-4 text-primary" />
             </div>
             <div>
               <h3 className="text-base font-bold text-foreground">Daily Diary History (Past 30 Days)</h3>
-              <p className="text-xs text-muted-foreground">Log of daily active status, money spent, and customer chat volumes</p>
+              <p className="text-xs text-muted-foreground">Select any date row to inspect its active ads, spend, and chat performance above</p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             {/* Filter buttons */}
             <div className="flex items-center p-1 rounded-xl bg-secondary border border-border text-xs">
               <button
                 onClick={() => setStatusFilter('all')}
                 className={cn(
                   "px-3 py-1 rounded-lg transition-colors font-medium",
-                  statusFilter === 'all' ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                  statusFilter === 'all' ? "bg-background text-foreground shadow-sm font-bold" : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 All Days
@@ -413,16 +562,25 @@ export default function DailyDiaryPage() {
               </button>
             </div>
 
-            {/* Date Search */}
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+            {/* Date Picker Selector to Filter Table */}
+            <div className="flex items-center gap-1.5 bg-background border border-border rounded-xl px-2.5 py-1 text-xs">
+              <span className="text-[11px] text-muted-foreground font-medium">Filter date:</span>
               <input
-                type="text"
-                placeholder="Search date (YYYY-MM-DD)..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="bg-background border border-border rounded-xl pl-8 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring font-mono w-52"
+                type="date"
+                max={todayStr}
+                value={historyDateFilter}
+                onChange={(e) => setHistoryDateFilter(e.target.value)}
+                className="bg-transparent text-xs text-foreground font-mono focus:outline-none cursor-pointer"
               />
+              {historyDateFilter && (
+                <button
+                  onClick={() => setHistoryDateFilter('')}
+                  className="text-[11px] text-muted-foreground hover:text-foreground px-1 font-semibold"
+                  title="Clear date filter"
+                >
+                  ✕
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -439,25 +597,37 @@ export default function DailyDiaryPage() {
                   <th className="py-3 px-4">Cost / Chat</th>
                   <th className="py-3 px-4">Link Clicks</th>
                   <th className="py-3 px-4">Impressions</th>
+                  <th className="py-3 px-4 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border font-mono text-muted-foreground">
                 {filteredLogs.map((log) => {
-                  const isToday = log.date === new Date().toISOString().split('T')[0];
+                  const isRowToday = log.date === todayStr;
+                  const isRowSelected = log.date === selectedDate;
                   return (
                     <tr 
                       key={log.date} 
                       className={cn(
-                        "hover:bg-secondary/20 transition-colors",
-                        isToday && "bg-secondary/30 font-semibold"
+                        "hover:bg-secondary/20 transition-colors cursor-pointer",
+                        isRowSelected && "bg-primary/5 ring-1 ring-primary/30",
+                        isRowToday && !isRowSelected && "bg-secondary/30"
                       )}
+                      onClick={() => {
+                        handleSelectDate(log.date);
+                        window.scrollTo({ top: 120, behavior: 'smooth' });
+                      }}
                     >
                       <td className="py-3 px-4 font-sans font-medium text-foreground">
                         <div className="flex items-center gap-2">
-                          <span>{formatDateLabel(log.date)}</span>
+                          <span className="font-semibold">{formatDateLabel(log.date)}</span>
                           <span className="text-[11px] font-mono text-muted-foreground">({log.date})</span>
-                          {isToday && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] bg-primary/10 text-primary font-bold">
+                          {isRowSelected && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] bg-primary text-primary-foreground font-bold shadow-xs">
+                              VIEWING
+                            </span>
+                          )}
+                          {isRowToday && !isRowSelected && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold border border-emerald-500/20">
                               LIVE
                             </span>
                           )}
@@ -495,6 +665,24 @@ export default function DailyDiaryPage() {
                       <td className="py-3 px-4 text-muted-foreground font-sans">
                         {formatCompactNumber(log.impressions)}
                       </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSelectDate(log.date);
+                            window.scrollTo({ top: 120, behavior: 'smooth' });
+                          }}
+                          className={cn(
+                            "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all",
+                            isRowSelected
+                              ? "bg-primary text-primary-foreground shadow-sm"
+                              : "bg-secondary text-foreground hover:bg-secondary/80 border border-border"
+                          )}
+                        >
+                          <Eye className="w-3 h-3" />
+                          {isRowSelected ? 'Viewing' : 'Select'}
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -502,8 +690,16 @@ export default function DailyDiaryPage() {
             </table>
           </div>
         ) : (
-          <div className="py-8 text-center text-muted-foreground text-xs">
-            No daily logs match your filter criteria.
+          <div className="py-8 text-center text-muted-foreground text-xs space-y-2">
+            <p>No daily logs match your filter criteria.</p>
+            {historyDateFilter && (
+              <button
+                onClick={() => setHistoryDateFilter('')}
+                className="text-xs text-primary underline font-medium"
+              >
+                Clear date filter
+              </button>
+            )}
           </div>
         )}
       </div>

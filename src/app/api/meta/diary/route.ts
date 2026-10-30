@@ -11,24 +11,40 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
+    const { searchParams } = new URL(request.url);
+    let requestedDate = searchParams.get('date') || 'today';
+    const todayDateStr = new Date().toISOString().split('T')[0];
+    const yesterdayDateStr = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+
+    if (requestedDate === 'yesterday') {
+      requestedDate = yesterdayDateStr;
+    }
+
+    const isToday = requestedDate === 'today' || requestedDate === todayDateStr;
+    const targetDateStr = isToday ? todayDateStr : requestedDate;
+    const queryDate = isToday ? 'today' : targetDateStr;
+
     const state = await getStoredMetaState();
 
     if (!state.connected || !state.accessToken || !state.selectedAccountId) {
+      const emptyDay = {
+        date: targetDateStr,
+        isToday,
+        hasActiveAds: false,
+        activeAdsCount: 0,
+        totalSpendTillNow: 0,
+        chatsStarted: 0,
+        impressions: 0,
+        clicks: 0,
+        ctr: 0,
+        costPerChat: 0,
+        activeCampaigns: [],
+      };
       return NextResponse.json({
         connected: false,
         currency: 'INR',
-        today: {
-          date: new Date().toISOString().split('T')[0],
-          hasActiveAds: false,
-          activeAdsCount: 0,
-          totalSpendTillNow: 0,
-          chatsStarted: 0,
-          impressions: 0,
-          clicks: 0,
-          ctr: 0,
-          costPerChat: 0,
-          activeCampaigns: [],
-        },
+        selectedDate: emptyDay,
+        today: emptyDay,
         dailyLogs: [],
       });
     }
@@ -37,28 +53,32 @@ export async function GET(request: Request) {
     const accessToken = state.accessToken;
     const currency = state.currency || 'INR';
 
-    // Fetch today's insights and last 30 days trends in parallel
-    const [todayCampaigns, todayOverview, pastTrends] = await Promise.all([
-      fetchCampaignsWithInsights(accountId, accessToken, 'today').catch(() => [] as MetaCampaign[]),
-      fetchAccountOverallInsights(accountId, accessToken, 'today').catch(() => null),
+    // Fetch requested date insights and last 30 days trends in parallel
+    const [dateCampaigns, dateOverview, pastTrends] = await Promise.all([
+      fetchCampaignsWithInsights(accountId, accessToken, queryDate).catch(() => [] as MetaCampaign[]),
+      fetchAccountOverallInsights(accountId, accessToken, queryDate).catch(() => null),
       fetchDailyPerformanceTrends(accountId, accessToken, 'last_30d').catch(() => []),
     ]);
 
-    // Determine active campaigns for today
-    const activeCampaigns = todayCampaigns.filter(
-      (c) => c.status === 'ACTIVE' || c.effective_status === 'ACTIVE'
-    );
+    // Active or spending campaigns for the selected date
+    const activeCampaigns = dateCampaigns.filter((c) => {
+      const campSpend = c.insights?.spend || 0;
+      const campClicks = c.insights?.clicks || 0;
+      const campImpressions = c.insights?.impressions || 0;
+      if (isToday) {
+        return c.status === 'ACTIVE' || c.effective_status === 'ACTIVE' || campSpend > 0;
+      }
+      return campSpend > 0 || campClicks > 0 || campImpressions > 0;
+    });
     const hasActiveAds = activeCampaigns.length > 0;
 
-    // Today spend and chats from account-level or sum of campaigns
-    const totalSpendTillNow = todayOverview?.spend ?? todayCampaigns.reduce((sum, c) => sum + (c.insights?.spend || 0), 0);
-    const chatsStarted = todayOverview?.chatsStarted ?? todayCampaigns.reduce((sum, c) => sum + (c.insights?.chatsStarted || 0), 0);
-    const impressions = todayOverview?.impressions ?? todayCampaigns.reduce((sum, c) => sum + (c.insights?.impressions || 0), 0);
-    const clicks = todayOverview?.clicks ?? todayCampaigns.reduce((sum, c) => sum + (c.insights?.clicks || 0), 0);
-    const ctr = todayOverview?.ctr ?? (impressions > 0 ? (clicks / impressions) * 100 : 0);
+    // Selected date spend, chats, and engagement metrics
+    const totalSpendTillNow = dateOverview?.spend ?? dateCampaigns.reduce((sum, c) => sum + (c.insights?.spend || 0), 0);
+    const chatsStarted = dateOverview?.chatsStarted ?? dateCampaigns.reduce((sum, c) => sum + (c.insights?.chatsStarted || 0), 0);
+    const impressions = dateOverview?.impressions ?? dateCampaigns.reduce((sum, c) => sum + (c.insights?.impressions || 0), 0);
+    const clicks = dateOverview?.clicks ?? dateCampaigns.reduce((sum, c) => sum + (c.insights?.clicks || 0), 0);
+    const ctr = dateOverview?.ctr ?? (impressions > 0 ? (clicks / impressions) * 100 : 0);
     const costPerChat = chatsStarted > 0 ? parseFloat((totalSpendTillNow / chatsStarted).toFixed(2)) : 0;
-
-    const todayDate = new Date().toISOString().split('T')[0];
 
     const detailedActiveCampaigns = activeCampaigns.map((camp) => {
       const campSpend = camp.insights?.spend || 0;
@@ -92,23 +112,39 @@ export async function GET(request: Request) {
       };
     }).reverse();
 
-    // Ensure today is at the top of daily logs if not already present
-    const todayIndex = dailyLogs.findIndex((d) => d.date === todayDate);
-    const todayLogEntry = {
-      date: todayDate,
-      hasActiveAds,
-      spend: totalSpendTillNow,
-      chatsStarted,
-      costPerChat,
-      clicks,
-      impressions,
-    };
+    // If viewing today, ensure today's live entry is updated in the list
+    if (isToday) {
+      const todayIndex = dailyLogs.findIndex((d) => d.date === todayDateStr);
+      const todayLogEntry = {
+        date: todayDateStr,
+        hasActiveAds,
+        spend: totalSpendTillNow,
+        chatsStarted,
+        costPerChat,
+        clicks,
+        impressions,
+      };
 
-    if (todayIndex >= 0) {
-      dailyLogs[todayIndex] = todayLogEntry;
-    } else {
-      dailyLogs.unshift(todayLogEntry);
+      if (todayIndex >= 0) {
+        dailyLogs[todayIndex] = todayLogEntry;
+      } else {
+        dailyLogs.unshift(todayLogEntry);
+      }
     }
+
+    const dayMetrics = {
+      date: targetDateStr,
+      isToday,
+      hasActiveAds,
+      activeAdsCount: activeCampaigns.length,
+      totalSpendTillNow,
+      chatsStarted,
+      impressions,
+      clicks,
+      ctr,
+      costPerChat,
+      activeCampaigns: detailedActiveCampaigns,
+    };
 
     return NextResponse.json({
       connected: true,
@@ -116,18 +152,8 @@ export async function GET(request: Request) {
       accountName: state.accountName,
       accountId: state.selectedAccountId,
       lastSyncedAt: state.lastSyncAt,
-      today: {
-        date: todayDate,
-        hasActiveAds,
-        activeAdsCount: activeCampaigns.length,
-        totalSpendTillNow,
-        chatsStarted,
-        impressions,
-        clicks,
-        ctr,
-        costPerChat,
-        activeCampaigns: detailedActiveCampaigns,
-      },
+      selectedDate: dayMetrics,
+      today: dayMetrics,
       dailyLogs,
     });
   } catch (error: any) {
