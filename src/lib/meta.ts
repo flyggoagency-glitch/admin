@@ -39,6 +39,8 @@ export interface MetaAdAccount {
   timezone_name: string;
   balance?: string;
   spend_cap?: string;
+  amount_spent?: string;
+  is_prepay_account?: boolean;
 }
 
 export interface MetaCampaign {
@@ -330,7 +332,7 @@ export function parseInsightRow(row: any): MetaInsightData {
 }
 
 /**
- * Fetches overall Account Insights for a given date range
+ * Fetches overall Account Insights for a given date range or specific date (YYYY-MM-DD)
  */
 export async function fetchAccountOverallInsights(
   adAccountId: string,
@@ -338,11 +340,18 @@ export async function fetchAccountOverallInsights(
   datePreset: string = 'maximum'
 ): Promise<MetaInsightData> {
   const formattedId = adAccountId.startsWith('act_') ? adAccountId : `act_${adAccountId}`;
-  const url = `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedId}/insights?` + new URLSearchParams({
+  const params = new URLSearchParams({
     fields: 'spend,impressions,reach,clicks,ctr,cpc,cpm,actions,cost_per_action_type',
-    date_preset: datePreset,
     access_token: accessToken,
-  }).toString();
+  });
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(datePreset)) {
+    params.set('time_range', JSON.stringify({ since: datePreset, until: datePreset }));
+  } else {
+    params.set('date_preset', datePreset);
+  }
+
+  const url = `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedId}/insights?${params.toString()}`;
 
   const res = await fetch(url);
   const data = await res.json();
@@ -356,7 +365,7 @@ export async function fetchAccountOverallInsights(
 }
 
 /**
- * Fetches campaign-level insights breakdown
+ * Fetches campaign-level insights breakdown for a given date range or specific date (YYYY-MM-DD)
  */
 export async function fetchCampaignsWithInsights(
   adAccountId: string,
@@ -365,16 +374,23 @@ export async function fetchCampaignsWithInsights(
 ): Promise<MetaCampaign[]> {
   const formattedId = adAccountId.startsWith('act_') ? adAccountId : `act_${adAccountId}`;
 
+  const insightParams = new URLSearchParams({
+    level: 'campaign',
+    fields: 'campaign_id,campaign_name,spend,impressions,reach,clicks,ctr,cpc,cpm,actions,cost_per_action_type',
+    limit: '100',
+    access_token: accessToken,
+  });
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(datePreset)) {
+    insightParams.set('time_range', JSON.stringify({ since: datePreset, until: datePreset }));
+  } else {
+    insightParams.set('date_preset', datePreset);
+  }
+
   // Fetch campaigns and insights in parallel
   const [campaigns, insightsRes] = await Promise.all([
     fetchAdAccountCampaigns(adAccountId, accessToken),
-    fetch(`https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedId}/insights?` + new URLSearchParams({
-      level: 'campaign',
-      fields: 'campaign_id,campaign_name,spend,impressions,reach,clicks,ctr,cpc,cpm,actions,cost_per_action_type',
-      date_preset: datePreset,
-      limit: '100',
-      access_token: accessToken,
-    }).toString()).then(r => r.json()),
+    fetch(`https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedId}/insights?${insightParams.toString()}`).then(r => r.json()),
   ]);
 
   const insightsMap = new Map<string, MetaInsightData>();
@@ -463,4 +479,14 @@ export function formatCompactNumber(num: number): string {
   if (num >= 100000) return `${(num / 100000).toFixed(2)} L`;
   if (num >= 1000) return `${(num / 1000).toFixed(1)}k`;
   return num.toLocaleString();
+}
+
+/**
+ * Parses Meta Marketing API currency offset (cents/paise) to float (divided by 100)
+ */
+export function parseWalletBalance(balanceRaw?: string | number | null): number {
+  if (balanceRaw === undefined || balanceRaw === null || balanceRaw === '') return 0;
+  const num = typeof balanceRaw === 'string' ? parseFloat(balanceRaw) : balanceRaw;
+  if (isNaN(num)) return 0;
+  return parseFloat((num / 100).toFixed(2));
 }

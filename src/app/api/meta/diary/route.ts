@@ -146,12 +146,16 @@ export async function GET(request: Request) {
       activeCampaigns: detailedActiveCampaigns,
     };
 
+    const selectedAccount = state.adAccounts?.find(a => a.id === state.selectedAccountId);
+    const walletBalance = selectedAccount?.balance ? parseFloat(selectedAccount.balance) / 100 : 0;
+
     return NextResponse.json({
       connected: true,
       currency,
       accountName: state.accountName,
       accountId: state.selectedAccountId,
       lastSyncedAt: state.lastSyncAt,
+      walletBalance,
       selectedDate: dayMetrics,
       today: dayMetrics,
       dailyLogs,

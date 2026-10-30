@@ -17,8 +17,27 @@ import {
   ExternalLink,
   ChevronRight,
   RotateCcw,
-  Eye
+  Eye,
+  BarChart3,
+  TrendingUp,
+  Wallet,
+  Sparkles
 } from 'lucide-react';
+import { 
+  ResponsiveContainer, 
+  AreaChart, 
+  Area, 
+  BarChart, 
+  Bar, 
+  LineChart, 
+  Line, 
+  XAxis, 
+  YAxis, 
+  Tooltip, 
+  CartesianGrid, 
+  Legend, 
+  ComposedChart 
+} from 'recharts';
 import { AdTabs } from '@/components/ads/AdTabs';
 import { 
   fetchMetaDiary, 
@@ -39,6 +58,8 @@ export default function DailyDiaryPage() {
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [historyDateFilter, setHistoryDateFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [graphMetric, setGraphMetric] = useState<'combined' | 'spend' | 'chats' | 'costPerChat'>('combined');
+  const [graphRange, setGraphRange] = useState<7 | 14 | 30>(14);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const loadDiaryData = async (date: string = todayStr) => {
@@ -157,6 +178,94 @@ export default function DailyDiaryPage() {
     return dateFormatted;
   }
 
+  // Day-wise Trend Data for Visual Graphs (sorted chronologically)
+  const chronologicalLogs = [...(data?.dailyLogs || [])]
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const chartLogs = chronologicalLogs.slice(-graphRange);
+
+  const chartData = chartLogs.map((item) => {
+    const isTodayItem = item.date === todayStr;
+    const isYesterdayItem = item.date === yesterdayStr;
+    const d = new Date(item.date);
+    const shortLabel = isTodayItem 
+      ? 'Today' 
+      : isYesterdayItem 
+      ? 'Yest' 
+      : isNaN(d.getTime()) 
+      ? item.date 
+      : d.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+
+    return {
+      date: item.date,
+      label: shortLabel,
+      fullDate: formatFullDate(item.date),
+      spend: item.spend,
+      chatsStarted: item.chatsStarted,
+      costPerChat: item.costPerChat,
+      clicks: item.clicks,
+      impressions: item.impressions,
+    };
+  });
+
+  // Rollup statistics for the selected graph window
+  const totalPeriodSpend = chartLogs.reduce((sum, item) => sum + (item.spend || 0), 0);
+  const totalPeriodChats = chartLogs.reduce((sum, item) => sum + (item.chatsStarted || 0), 0);
+  const avgCostPerChat = totalPeriodChats > 0 ? totalPeriodSpend / totalPeriodChats : 0;
+  const avgDailySpend = chartLogs.length > 0 ? totalPeriodSpend / chartLogs.length : 0;
+  const bestChatDay = chartLogs.reduce((best, cur) => {
+    return (cur.chatsStarted > (best?.chatsStarted || 0)) ? cur : best;
+  }, chartLogs[0] || null);
+
+  const CustomChartTooltip = ({ active, payload }: any) => {
+    if (active && payload && payload.length) {
+      const d = payload[0].payload;
+      return (
+        <div className="bg-popover border border-border p-3.5 rounded-xl shadow-xl text-xs space-y-2 min-w-[210px]">
+          <div className="font-bold text-foreground border-b border-border pb-1.5 flex items-center justify-between">
+            <span>{d.fullDate || d.date}</span>
+            <span className="text-[10px] font-mono text-muted-foreground">({d.date})</span>
+          </div>
+          <div className="space-y-1.5 font-mono">
+            <div className="flex items-center justify-between">
+              <span className="font-sans text-muted-foreground flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-blue-500" />
+                Amount Spent:
+              </span>
+              <span className="font-bold text-blue-500">{formatCurrency(d.spend, currency)}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="font-sans text-muted-foreground flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                Chats Started:
+              </span>
+              <span className="font-bold text-emerald-500">💬 {d.chatsStarted}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="font-sans text-muted-foreground flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-purple-500" />
+                Cost / Chat:
+              </span>
+              <span className="font-bold text-purple-500">
+                {d.chatsStarted > 0 ? formatCurrency(d.costPerChat, currency) : '—'}
+              </span>
+            </div>
+            {(d.clicks > 0 || d.impressions > 0) && (
+              <div className="flex items-center justify-between text-muted-foreground text-[11px] pt-1 border-t border-border/50 font-sans">
+                <span>Traffic:</span>
+                <span className="font-mono">{d.clicks} clicks • {d.impressions} views</span>
+              </div>
+            )}
+          </div>
+          <div className="text-[10px] text-primary pt-1 text-center font-medium border-t border-border/40 font-sans">
+            Click point to view day details
+          </div>
+        </div>
+      );
+    }
+    return null;
+  };
+
   return (
     <div className="space-y-6 pb-12">
       {/* Top Navigation & Status Tabs */}
@@ -167,6 +276,7 @@ export default function DailyDiaryPage() {
         currency={currency}
         accountName={data?.accountName}
         accountId={data?.accountId}
+        walletBalance={data?.walletBalance}
         lastSyncedAt={data?.lastSyncedAt}
         onRefresh={handleRefresh}
         isRefreshing={refreshing}
@@ -524,6 +634,384 @@ export default function DailyDiaryPage() {
             </p>
           </div>
         )}
+      </div>
+
+      {/* DAILY DIARY STATISTICS & DAY-WISE PERFORMANCE GRAPHS */}
+      <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-6">
+        {/* Section Header & View Toggles */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-5">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20">
+              <TrendingUp className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-base font-bold text-foreground">
+                  Daily Diary Statistics &amp; Performance Graphs
+                </h3>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20">
+                  DAY-WISE ANALYSIS
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Visual day-wise breakdown of ad amount spent, customer conversations started, and cost per chat pacing.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Metric Mode Selector Tabs */}
+            <div className="flex items-center p-1 rounded-xl bg-secondary border border-border text-xs">
+              <button
+                onClick={() => setGraphMetric('combined')}
+                className={cn(
+                  "px-3 py-1.5 rounded-lg transition-all font-semibold flex items-center gap-1.5 cursor-pointer",
+                  graphMetric === 'combined'
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-primary" />
+                All Trends
+              </button>
+              <button
+                onClick={() => setGraphMetric('spend')}
+                className={cn(
+                  "px-3 py-1.5 rounded-lg transition-all font-semibold flex items-center gap-1.5 cursor-pointer",
+                  graphMetric === 'spend'
+                    ? "bg-blue-500/15 text-blue-600 dark:text-blue-400 shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <IndianRupee className="w-3.5 h-3.5" />
+                Amount Spent
+              </button>
+              <button
+                onClick={() => setGraphMetric('chats')}
+                className={cn(
+                  "px-3 py-1.5 rounded-lg transition-all font-semibold flex items-center gap-1.5 cursor-pointer",
+                  graphMetric === 'chats'
+                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                Chats Started
+              </button>
+              <button
+                onClick={() => setGraphMetric('costPerChat')}
+                className={cn(
+                  "px-3 py-1.5 rounded-lg transition-all font-semibold flex items-center gap-1.5 cursor-pointer",
+                  graphMetric === 'costPerChat'
+                    ? "bg-purple-500/15 text-purple-600 dark:text-purple-400 shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                Cost / Chat
+              </button>
+            </div>
+
+            {/* Time Window Buttons */}
+            <div className="flex items-center p-1 rounded-xl bg-secondary border border-border text-xs">
+              {[7, 14, 30].map((days) => (
+                <button
+                  key={days}
+                  onClick={() => setGraphRange(days as 7 | 14 | 30)}
+                  className={cn(
+                    "px-2.5 py-1 rounded-lg transition-all font-medium cursor-pointer",
+                    graphRange === days
+                      ? "bg-background text-foreground font-bold shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {days}D
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* 4 Statistical Rollup Cards for the Selected Graph Window */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {/* Stat 1: Total Period Spend */}
+          <div className="bg-secondary/30 border border-border rounded-xl p-4 space-y-1">
+            <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-blue-500" />
+              {graphRange}-Day Total Spend
+            </span>
+            <p className="text-xl font-black text-foreground font-mono">
+              {formatCurrency(totalPeriodSpend, currency)}
+            </p>
+            <p className="text-[10px] text-muted-foreground">
+              Avg {formatCurrency(avgDailySpend, currency)} / active day
+            </p>
+          </div>
+
+          {/* Stat 2: Total Chats Started */}
+          <div className="bg-secondary/30 border border-border rounded-xl p-4 space-y-1">
+            <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              {graphRange}-Day Chats Started
+            </span>
+            <div className="flex items-baseline gap-1.5">
+              <p className="text-xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
+                {totalPeriodChats}
+              </p>
+              <span className="text-xs text-muted-foreground">conversations</span>
+            </div>
+            <p className="text-[10px] text-muted-foreground">
+              WhatsApp, IG &amp; Messenger
+            </p>
+          </div>
+
+          {/* Stat 3: Average Cost Per Chat */}
+          <div className="bg-secondary/30 border border-border rounded-xl p-4 space-y-1">
+            <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-purple-500" />
+              Avg Cost / Chat
+            </span>
+            <p className="text-xl font-black text-foreground font-mono">
+              {totalPeriodChats > 0 ? formatCurrency(avgCostPerChat, currency) : '—'}
+            </p>
+            <p className="text-[10px] text-muted-foreground">
+              Acquisition efficiency across period
+            </p>
+          </div>
+
+          {/* Stat 4: Best Performing Day */}
+          <div className="bg-secondary/30 border border-border rounded-xl p-4 space-y-1">
+            <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-amber-500" />
+              Peak Chat Day
+            </span>
+            <p className="text-xl font-black text-foreground font-mono">
+              {bestChatDay && bestChatDay.chatsStarted > 0 ? `${bestChatDay.chatsStarted} chats` : '—'}
+            </p>
+            <p className="text-[10px] text-muted-foreground truncate">
+              {bestChatDay && bestChatDay.chatsStarted > 0 ? `${formatDateLabel(bestChatDay.date)} (${bestChatDay.date})` : 'No chats logged'}
+            </p>
+          </div>
+        </div>
+
+        {/* The Visual Graph Container */}
+        <div className="h-80 w-full pt-2">
+          {chartData.length === 0 ? (
+            <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
+              No day-wise performance data available for this range.
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              {graphMetric === 'combined' ? (
+                /* COMBINED MULTI-METRIC GRAPH (Spend + Chats Started + Cost / Chat) */
+                <ComposedChart
+                  data={chartData}
+                  margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
+                  onClick={(state) => {
+                    if (state && state.activePayload && state.activePayload[0]) {
+                      handleSelectDate(state.activePayload[0].payload.date);
+                      window.scrollTo({ top: 120, behavior: 'smooth' });
+                    }
+                  }}
+                  className="cursor-pointer"
+                >
+                  <defs>
+                    <linearGradient id="spendGradientDiary" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                    </linearGradient>
+                    <linearGradient id="chatsGradientDiary" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.4} />
+                      <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.15} />
+                  <XAxis 
+                    dataKey="label" 
+                    tick={{ fontSize: 11 }} 
+                    stroke="#888888" 
+                    tickLine={false} 
+                  />
+                  {/* Left YAxis: Currency (Spend & Cost/Chat) */}
+                  <YAxis 
+                    yAxisId="currencyAxis"
+                    tick={{ fontSize: 11 }} 
+                    stroke="#888888" 
+                    tickLine={false} 
+                    axisLine={false}
+                    tickFormatter={(val) => `₹${val}`}
+                  />
+                  {/* Right YAxis: Chat Count */}
+                  <YAxis 
+                    yAxisId="chatsAxis"
+                    orientation="right"
+                    tick={{ fontSize: 11 }} 
+                    stroke="#10b981" 
+                    tickLine={false} 
+                    axisLine={false}
+                    tickFormatter={(val) => `${val}`}
+                  />
+                  <Tooltip content={<CustomChartTooltip />} />
+                  <Legend 
+                    verticalAlign="top" 
+                    height={36} 
+                    formatter={(value) => <span className="text-xs font-semibold text-foreground mr-3">{value}</span>}
+                  />
+                  {/* 1. Amount Spent (Day-wise) */}
+                  <Area
+                    yAxisId="currencyAxis"
+                    type="monotone"
+                    dataKey="spend"
+                    name="Amount Spent (₹)"
+                    stroke="#3b82f6"
+                    strokeWidth={2.5}
+                    fillOpacity={1}
+                    fill="url(#spendGradientDiary)"
+                  />
+                  {/* 2. Chats Started (Day-wise) */}
+                  <Bar
+                    yAxisId="chatsAxis"
+                    dataKey="chatsStarted"
+                    name="Chats Started (Count)"
+                    fill="#10b981"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={32}
+                  />
+                  {/* 3. Cost Per Chat (Day-wise) */}
+                  <Line
+                    yAxisId="currencyAxis"
+                    type="monotone"
+                    dataKey="costPerChat"
+                    name="Cost / Chat (₹)"
+                    stroke="#8b5cf6"
+                    strokeWidth={2}
+                    strokeDasharray="4 4"
+                    dot={{ r: 3, fill: '#8b5cf6' }}
+                    activeDot={{ r: 6 }}
+                  />
+                </ComposedChart>
+              ) : graphMetric === 'spend' ? (
+                /* AMOUNT SPENT (DAY-WISE) DEDICATED GRAPH */
+                <AreaChart
+                  data={chartData}
+                  margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
+                  onClick={(state) => {
+                    if (state && state.activePayload && state.activePayload[0]) {
+                      handleSelectDate(state.activePayload[0].payload.date);
+                      window.scrollTo({ top: 120, behavior: 'smooth' });
+                    }
+                  }}
+                  className="cursor-pointer"
+                >
+                  <defs>
+                    <linearGradient id="spendSoloGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
+                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.15} />
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} stroke="#888888" tickLine={false} />
+                  <YAxis 
+                    tick={{ fontSize: 11 }} 
+                    stroke="#888888" 
+                    tickLine={false} 
+                    axisLine={false}
+                    tickFormatter={(val) => `₹${val}`}
+                  />
+                  <Tooltip content={<CustomChartTooltip />} />
+                  <Area
+                    type="monotone"
+                    dataKey="spend"
+                    name="Amount Spent"
+                    stroke="#3b82f6"
+                    strokeWidth={3}
+                    fillOpacity={1}
+                    fill="url(#spendSoloGradient)"
+                  />
+                </AreaChart>
+              ) : graphMetric === 'chats' ? (
+                /* CHATS STARTED (DAY-WISE) DEDICATED GRAPH */
+                <BarChart
+                  data={chartData}
+                  margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
+                  onClick={(state) => {
+                    if (state && state.activePayload && state.activePayload[0]) {
+                      handleSelectDate(state.activePayload[0].payload.date);
+                      window.scrollTo({ top: 120, behavior: 'smooth' });
+                    }
+                  }}
+                  className="cursor-pointer"
+                >
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.15} />
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} stroke="#888888" tickLine={false} />
+                  <YAxis tick={{ fontSize: 11 }} stroke="#888888" tickLine={false} axisLine={false} />
+                  <Tooltip content={<CustomChartTooltip />} />
+                  <Bar
+                    dataKey="chatsStarted"
+                    name="Chats Started"
+                    fill="#10b981"
+                    radius={[8, 8, 0, 0]}
+                    maxBarSize={48}
+                  />
+                </BarChart>
+              ) : (
+                /* COST PER CHAT (DAY-WISE) DEDICATED GRAPH */
+                <AreaChart
+                  data={chartData}
+                  margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
+                  onClick={(state) => {
+                    if (state && state.activePayload && state.activePayload[0]) {
+                      handleSelectDate(state.activePayload[0].payload.date);
+                      window.scrollTo({ top: 120, behavior: 'smooth' });
+                    }
+                  }}
+                  className="cursor-pointer"
+                >
+                  <defs>
+                    <linearGradient id="costSoloGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.4} />
+                      <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.15} />
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} stroke="#888888" tickLine={false} />
+                  <YAxis 
+                    tick={{ fontSize: 11 }} 
+                    stroke="#888888" 
+                    tickLine={false} 
+                    axisLine={false}
+                    tickFormatter={(val) => `₹${val}`}
+                  />
+                  <Tooltip content={<CustomChartTooltip />} />
+                  <Area
+                    type="monotone"
+                    dataKey="costPerChat"
+                    name="Cost / Chat"
+                    stroke="#8b5cf6"
+                    strokeWidth={3}
+                    fillOpacity={1}
+                    fill="url(#costSoloGradient)"
+                  />
+                </AreaChart>
+              )}
+            </ResponsiveContainer>
+          )}
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-muted-foreground pt-3 border-t border-border gap-2">
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="flex items-center gap-1.5 font-medium">
+              <span className="w-2.5 h-2.5 rounded-sm bg-blue-500" /> Amount Spent (₹)
+            </span>
+            <span className="flex items-center gap-1.5 font-medium">
+              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" /> Chats Started (Count)
+            </span>
+            <span className="flex items-center gap-1.5 font-medium">
+              <span className="w-2.5 h-2.5 rounded-sm bg-purple-500" /> Cost / Chat (₹)
+            </span>
+          </div>
+          <span className="italic text-primary/80">💡 Tip: Click any day on the graph to view that day's ad status and campaigns above</span>
+        </div>
       </div>
 
       {/* HISTORICAL DAILY DIARY (PAST 30 DAYS LOG) */}

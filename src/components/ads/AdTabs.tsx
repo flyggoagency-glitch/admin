@@ -13,9 +13,11 @@ import {
   CheckCircle2, 
   AlertCircle, 
   ExternalLink,
-  BookOpen
+  BookOpen,
+  Wallet
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { formatCurrency } from '@/lib/meta';
 
 export interface AdTabsProps {
   title?: string;
@@ -24,6 +26,7 @@ export interface AdTabsProps {
   accountName?: string;
   accountId?: string;
   currency?: string;
+  walletBalance?: number | null;
   lastSyncedAt?: number | null;
   onRefresh?: () => Promise<void> | void;
   isRefreshing?: boolean;
@@ -36,6 +39,7 @@ export function AdTabs({
   accountName,
   accountId,
   currency = "INR",
+  walletBalance,
   lastSyncedAt,
   onRefresh,
   isRefreshing = false,
@@ -82,13 +86,21 @@ export function AdTabs({
       {/* Top Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">{title}</h1>
             {connected ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Connected: {accountName || accountId || "Meta Ads"}
-              </span>
+              <>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  Connected: {accountName || accountId || "Meta Ads"}
+                </span>
+                {walletBalance !== undefined && walletBalance !== null && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-primary/10 text-primary border border-primary/20 shadow-xs">
+                    <Wallet className="w-3.5 h-3.5" />
+                    Wallet: {formatCurrency(walletBalance, currency)}
+                  </span>
+                )}
+              </>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                 <AlertCircle className="w-3.5 h-3.5" />

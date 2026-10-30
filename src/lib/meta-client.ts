@@ -30,6 +30,9 @@ export interface MetaStatusResponse {
     currency: string;
     timezone_name: string;
     account_status: number;
+    balance?: string;
+    spend_cap?: string;
+    amount_spent?: string;
   } | null;
   currency: string;
   status: 'connected' | 'disconnected' | 'expired' | 'error';
@@ -43,6 +46,7 @@ export interface MetaStatusResponse {
     account_status: number;
     balance?: string;
     spend_cap?: string;
+    amount_spent?: string;
   }>;
   autoSyncEnabled?: boolean;
 }
@@ -225,6 +229,7 @@ export interface MetaDiaryResponse {
   accountName?: string;
   accountId?: string;
   lastSyncedAt?: number | null;
+  walletBalance?: number;
   selectedDate?: MetaDiaryDayMetrics;
   today: MetaDiaryDayMetrics;
   dailyLogs: Array<{
