@@ -33,6 +33,15 @@ export default function DeveloperHistoryPage() {
 
   const [expandedProjectId, setExpandedProjectId] = useState<string | null>(null);
 
+  const formatToDDMMYYYY = (dateVal?: any) => {
+    if (!dateVal) return '';
+    const d = new Date(dateVal);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  };
+
   const downloadPDF = (project: Project) => {
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
@@ -202,7 +211,7 @@ export default function DeveloperHistoryPage() {
                       {task.completedAt && (
                         <div className="flex items-center gap-1.5 text-sm text-muted-foreground font-medium ml-4">
                           <span className="text-muted-foreground/50 mr-1">•</span>
-                          Completed on {new Date(task.completedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
+                          Completed on {formatToDDMMYYYY(task.completedAt)}
                         </div>
                       )}
                     </div>

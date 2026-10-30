@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { db } from '@/lib/firebase';
 import { doc, getDoc, updateDoc, collection, getDocs, addDoc, query, where } from 'firebase/firestore';
+import { useModal } from '@/components/CustomModalProvider';
 
 interface ProjectData {
   id: string;
@@ -25,6 +26,7 @@ interface ProjectData {
 }
 
 export default function FounderProjectViewPage() {
+  const { showAlert } = useModal();
   const { taskId } = useParams();
   const router = useRouter();
 
@@ -72,7 +74,11 @@ export default function FounderProjectViewPage() {
       setIsEditingCreds(false);
     } catch (e) {
       console.error(e);
-      alert('Error updating credentials');
+      await showAlert({
+        title: "Update Error",
+        message: "Error updating credentials.",
+        type: "error"
+      });
     } finally {
       setSavingCreds(false);
     }
@@ -182,7 +188,11 @@ export default function FounderProjectViewPage() {
   const submitAlteration = async () => {
     if (typeof taskId === 'string') {
       if (alterationReason.trim() === '') {
-        alert('An alteration reason is required to notify the developer.');
+        await showAlert({
+          title: "Reason Required",
+          message: "An alteration reason is required to notify the developer.",
+          type: "warning"
+        });
         return;
       }
       if (isSubmittingAlteration) return;
@@ -228,7 +238,11 @@ export default function FounderProjectViewPage() {
           }
 
           setIsAlterationModalOpen(false);
-          alert('Alteration requested. The developer has been notified to update the URLs.');
+          await showAlert({
+            title: "Alteration Requested",
+            message: "The developer has been notified to update the project URLs.",
+            type: "success"
+          });
         } catch (error) {
           console.error("Error requesting alteration:", error);
         } finally {
@@ -350,7 +364,7 @@ export default function FounderProjectViewPage() {
             {project.projectDetails && (
               <div className="mt-6 pt-4 border-t border-blue-100 dark:border-blue-900/30">
                 <label className="block text-xs font-semibold text-muted-foreground mb-2">Project Brief</label>
-                <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap">{project.projectDetails}</p>
+                <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap break-words">{project.projectDetails}</p>
               </div>
             )}
           </>
@@ -743,7 +757,7 @@ export default function FounderProjectViewPage() {
             <textarea 
               value={alterationReason}
               onChange={e => setAlterationReason(e.target.value)}
-              placeholder="Type your feedback here... (e.g. The logo needs to be bigger, or the GitHub link is broken)"
+              placeholder="Type your feedback here detailing required alterations..."
               className="w-full h-32 bg-secondary/50 border border-border rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 mb-6 resize-none"
             />
             <div className="flex justify-end gap-3">

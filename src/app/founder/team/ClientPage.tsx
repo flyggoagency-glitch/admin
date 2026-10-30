@@ -8,6 +8,7 @@ import { getAuth, createUserWithEmailAndPassword, signOut } from 'firebase/auth'
 import { UserPlus, ShieldAlert, Ban, Trash2, CheckCircle2, AlertCircle, Eye, Pencil, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
+import { useModal } from '@/components/CustomModalProvider';
 
 interface TeamMember {
   id: string;
@@ -21,6 +22,7 @@ interface TeamMember {
 }
 
 export default function TeamManagementPage() {
+  const { showAlert, showConfirm } = useModal();
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [loading, setLoading] = useState(true);
   
@@ -147,7 +149,13 @@ export default function TeamManagementPage() {
   };
 
   const handleDelete = async (id: string) => {
-    if (confirm("Are you sure you want to delete this member?")) {
+    const ok = await showConfirm({
+      title: "Delete Team Member",
+      message: "Are you sure you want to delete this member? Their account will be revoked.",
+      confirmText: "Delete",
+      isDestructive: true
+    });
+    if (ok) {
       try {
         await deleteDoc(doc(db, 'team_members', id));
         fetchMembers();
@@ -388,9 +396,17 @@ export default function TeamManagementPage() {
                       try {
                         const { sendPasswordResetEmail } = await import('firebase/auth');
                         await sendPasswordResetEmail(auth, editingMember.email);
-                        alert(`Password reset email has been sent to ${editingMember.email}.`);
+                        await showAlert({
+                          title: "Email Sent",
+                          message: `Password reset email has been sent to ${editingMember.email}.`,
+                          type: "success"
+                        });
                       } catch (error: any) {
-                        alert(`Failed to send password reset email: ${error.message}`);
+                        await showAlert({
+                          title: "Failed to Send Email",
+                          message: `Failed to send password reset email: ${error.message}`,
+                          type: "error"
+                        });
                       }
                     }}
                     className="w-full bg-secondary text-foreground hover:bg-secondary/80 border border-border px-4 py-2 rounded-lg text-sm font-medium transition-colors"

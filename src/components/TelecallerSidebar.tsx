@@ -1,91 +1,92 @@
 "use client";
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { 
   LayoutDashboard, 
   PhoneCall, 
   CalendarCheck, 
   CalendarDays, 
+  History, 
   MessageSquareText, 
-  Settings,
-  History,
+  Settings, 
   LogOut,
   X,
-  AlertCircle
+  AlertCircle,
+  Clock
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useEffect, useState, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import { auth, db } from '@/lib/firebase';
 import { signOut, onAuthStateChanged, User } from 'firebase/auth';
-import { collection, query, where, getDocs, addDoc, serverTimestamp, onSnapshot } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, getDocs, addDoc, serverTimestamp, doc, setDoc } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useModal } from '@/components/CustomModalProvider';
 
-export default function TelecallerSidebar() {
+export function TelecallerSidebar() {
   const pathname = usePathname();
   const router = useRouter();
+  const { showAlert } = useModal();
+
   const [user, setUser] = useState<User | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
-  
+  const initialLoad = useRef(true);
+
+  // Sign out modal states
   const [showSignOutModal, setShowSignOutModal] = useState(false);
   const [showEarlySignOutModal, setShowEarlySignOutModal] = useState(false);
-  const [reportData, setReportData] = useState({ interested: 0, converted: 0 });
   const [isLoadingReport, setIsLoadingReport] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [reportData, setReportData] = useState({ interested: 0, converted: 0 });
+  const [workNote, setWorkNote] = useState('');
+  const [earlyReason, setEarlyReason] = useState('');
 
   useEffect(() => {
-    let unsubscribeSnapshot: () => void;
+    let unsubscribeSnapshot: (() => void) | undefined;
     
-    const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
+    const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       if (currentUser && currentUser.email) {
-        try {
-          const usersSnap = await getDocs(collection(db, 'users'));
-          if (!usersSnap.empty) {
-            const founderDoc = usersSnap.docs.find(doc => doc.data().role === 'Founder') || usersSnap.docs[0];
-            const founderUid = founderDoc.id;
-            const roomId = `${founderUid}_${currentUser.email}`;
-            
-            const q = query(
-              collection(db, 'team_messages'),
-              where('roomId', '==', roomId)
-            );
-            
-            let initialLoad = true;
-            unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
-              let count = 0;
-              let hasNew = false;
-              
-              snapshot.docChanges().forEach(change => {
-                if (change.type === 'added') {
-                  const data = change.doc.data();
-                  if (data.uid !== currentUser.uid && data.read === false) {
-                    hasNew = true;
-                  }
-                }
-              });
+        const q = query(
+          collection(db, 'team_messages'),
+          where('read', '==', false)
+        );
 
-              snapshot.forEach(doc => {
-                const data = doc.data();
-                if (data.uid !== currentUser.uid && data.read === false) {
-                  count++;
-                }
-              });
-              
-              setUnreadCount(count);
+        if (unsubscribeSnapshot) unsubscribeSnapshot();
 
-              if (initialLoad) {
-                initialLoad = false;
-              } else if (hasNew) {
-                const tone = localStorage.getItem('notificationTone') || '/tones/tone1.wav';
-                const audio = new Audio(tone);
-                audio.play().catch(() => {});
+        unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
+          let count = 0;
+          let hasNew = false;
+          
+          snapshot.docChanges().forEach(change => {
+            if (change.type === "added") {
+              const data = change.doc.data();
+              if (data.uid !== currentUser.uid && data.roomId && data.roomId.includes(currentUser.email!)) {
+                hasNew = true;
               }
-            }, (err) => console.warn("Telecaller snapshot listener error:", err));
+            }
+          });
+
+          snapshot.forEach((doc) => {
+            const data = doc.data();
+            if (data.uid !== currentUser.uid && data.roomId && data.roomId.includes(currentUser.email!)) {
+              count++;
+            }
+          });
+
+          setUnreadCount(count);
+
+          if (initialLoad.current) {
+            initialLoad.current = false;
+          } else if (hasNew) {
+            const tone = localStorage.getItem("notificationTone") || "/tones/tone1.wav";
+            const audio = new Audio(tone);
+            audio.play().catch(() => {});
           }
-        } catch (error) {
-          console.error("Error setting up notification listener:", error);
-        }
+        }, (err) => console.warn("Telecaller snapshot err:", err));
       } else {
+        if (unsubscribeSnapshot) unsubscribeSnapshot();
         setUnreadCount(0);
       }
     });
@@ -106,17 +107,8 @@ export default function TelecallerSidebar() {
     { name: 'Settings', href: '/telecaller/settings', icon: Settings },
   ];
 
-  const handleSignOutClick = async () => {
-    // const currentHour = new Date().getHours();
-    // TEST MODE: Disabled 5 PM restriction temporarily
-    // if (currentHour < 17) { // 17 is 5:00 PM
-    //   setShowEarlySignOutModal(true);
-    //   return;
-    // }
-
-    setShowSignOutModal(true);
+  const fetchDailyReport = async () => {
     setIsLoadingReport(true);
-
     if (user?.email) {
       try {
         const today = new Date();
@@ -133,12 +125,10 @@ export default function TelecallerSidebar() {
           const createdAt = data.createdAt?.toDate ? data.createdAt.toDate() : (data.createdAt ? new Date(data.createdAt) : null);
           const completedAt = data.completedAt?.toDate ? data.completedAt.toDate() : (data.completedAt ? new Date(data.completedAt) : null);
           
-          // Total new interested today: Created today and not converted/dead.
           if (createdAt && createdAt >= today && data.status !== 'Converted' && data.status !== 'Dead') {
             newInterested++;
           }
           
-          // Converted today
           if (completedAt && completedAt >= today && data.status === 'Converted') {
             convertedToday++;
           }
@@ -152,30 +142,86 @@ export default function TelecallerSidebar() {
     setIsLoadingReport(false);
   };
 
-  const confirmSignOut = async () => {
+  const handleSignOutClick = async () => {
+    await fetchDailyReport();
+    const currentHour = new Date().getHours();
+    
+    // Telecaller designated shift ends at 5:00 PM (17:00)
+    if (currentHour < 17) {
+      setShowEarlySignOutModal(true);
+    } else {
+      setShowSignOutModal(true);
+    }
+  };
+
+  const getTodayDocId = () => {
+    const today = new Date();
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const dd = String(today.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  };
+
+  const confirmSignOut = async (isEarly: boolean) => {
+    if (!workNote.trim()) {
+      await showAlert({
+        title: "Work Note Required",
+        message: "Please write a brief summary note of your calls and follow-ups today.",
+        type: "warning"
+      });
+      return;
+    }
+
+    if (isEarly && !earlyReason.trim()) {
+      await showAlert({
+        title: "Reason Required",
+        message: "Please enter your reason for signing out before 5:00 PM.",
+        type: "warning"
+      });
+      return;
+    }
+
+    setIsSubmitting(true);
     try {
-      // Send sign-out report to founder
-      if (user && user.email) {
-        try {
-          const usersSnap = await getDocs(collection(db, 'users'));
-          if (!usersSnap.empty) {
-            const founderDoc = usersSnap.docs.find(doc => doc.data().role === 'Founder') || usersSnap.docs[0];
-            const founderUid = founderDoc.id;
-            const roomId = `${founderUid}_${user.email}`;
-            
-            await addDoc(collection(db, 'team_messages'), {
-              text: `👋 I have signed out for the day. \n\n📊 **Daily Summary:**\n- Total New Interested: **${reportData.interested}**\n- Converted Today: **${reportData.converted}**`,
-              uid: user.uid,
-              roomId: roomId,
-              createdAt: serverTimestamp(),
-              senderName: user.displayName || user.email.split('@')[0],
-              senderRole: 'Telecaller',
-              senderPicUrl: user.photoURL || '',
-              read: false
-            });
+      const now = new Date();
+      const timeString = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const docId = getTodayDocId();
+
+      // 1. Update Attendance Record in Firestore
+      if (user) {
+        const attendanceRef = doc(db, 'users', user.uid, 'attendance', docId);
+        await setDoc(attendanceRef, {
+          checkOutTime: timeString,
+          isEarlySignOut: isEarly,
+          ...(isEarly ? { earlyReason: earlyReason.trim() } : {}),
+          workNote: workNote.trim(),
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+
+        // 2. Send Sign-out Report message to Founder
+        if (user.email) {
+          try {
+            const usersSnap = await getDocs(collection(db, 'users'));
+            if (!usersSnap.empty) {
+              const founderDoc = usersSnap.docs.find(d => d.data().role === 'Founder') || usersSnap.docs[0];
+              const founderUid = founderDoc.id;
+              const roomId = `${founderUid}_${user.email}`;
+              
+              const earlyHeader = isEarly ? `⚠️ **EARLY SIGN-OUT (Reason: ${earlyReason.trim()})**\n\n` : '';
+              await addDoc(collection(db, 'team_messages'), {
+                text: `${earlyHeader}👋 I have signed out for the day. \n\n📊 **Daily Summary:**\n- Total New Interested: **${reportData.interested}**\n- Converted Today: **${reportData.converted}**\n\n📝 **Work Note:**\n${workNote.trim()}`,
+                uid: user.uid,
+                roomId: roomId,
+                createdAt: serverTimestamp(),
+                senderName: user.displayName || user.email.split('@')[0],
+                senderRole: 'Telecaller',
+                senderPicUrl: user.photoURL || '',
+                read: false
+              });
+            }
+          } catch (msgErr) {
+            console.error("Failed to send sign-out message to founder:", msgErr);
           }
-        } catch (msgErr) {
-          console.error("Failed to send sign-out message to founder:", msgErr);
         }
       }
 
@@ -183,6 +229,13 @@ export default function TelecallerSidebar() {
       router.push('/login');
     } catch (error) {
       console.error("Error signing out:", error);
+      await showAlert({
+        title: "Sign Out Error",
+        message: "Failed to complete sign out. Please check your connection.",
+        type: "error"
+      });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -241,6 +294,7 @@ export default function TelecallerSidebar() {
         </div>
       </aside>
 
+      {/* Standard Sign-Out Modal (5:00 PM or after) */}
       <AnimatePresence>
         {showSignOutModal && (
           <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
@@ -257,77 +311,155 @@ export default function TelecallerSidebar() {
                 <X className="w-5 h-5" />
               </button>
 
-              <h2 className="text-xl font-bold text-foreground mb-4">Daily Report</h2>
+              <h2 className="text-xl font-bold text-foreground mb-4">Daily Report & Sign Out</h2>
               
               {isLoadingReport ? (
                 <div className="flex justify-center items-center h-24">
                   <p className="text-sm text-muted-foreground">Generating report...</p>
                 </div>
               ) : (
-                <div className="space-y-4 mb-6">
+                <div className="space-y-4 mb-4">
                   <div className="flex justify-between items-center p-3 bg-secondary/30 rounded-xl border border-border">
-                    <span className="text-sm font-medium text-muted-foreground">Total New Interested Today:</span>
+                    <span className="text-sm font-medium text-muted-foreground">Total New Interested:</span>
                     <span className="text-xl font-bold text-foreground">{reportData.interested}</span>
                   </div>
                   <div className="flex justify-between items-center p-3 bg-emerald-50 rounded-xl border border-emerald-100">
                     <span className="text-sm font-medium text-emerald-700">Converted Today:</span>
                     <span className="text-xl font-bold text-emerald-700">{reportData.converted}</span>
                   </div>
-                  <p className="text-xs text-muted-foreground text-center mt-4">
-                    Great work today! Click below to confirm sign out.
-                  </p>
                 </div>
               )}
+
+              <div className="mb-6">
+                <label className="block text-xs font-semibold text-foreground mb-1.5">
+                  Daily Work Note <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  value={workNote}
+                  onChange={(e) => setWorkNote(e.target.value)}
+                  placeholder="Summary of today's calls and client responses..."
+                  className="w-full h-24 px-4 py-2.5 bg-secondary/50 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none text-foreground"
+                />
+              </div>
 
               <div className="flex gap-3">
                 <button 
                   onClick={() => setShowSignOutModal(false)}
-                  className="flex-1 px-4 py-2 rounded-xl border border-border text-foreground hover:bg-secondary/50 font-medium transition-colors"
+                  disabled={isSubmitting}
+                  className="flex-1 px-4 py-2 rounded-xl border border-border text-foreground hover:bg-secondary/50 font-medium transition-colors text-sm disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button 
-                  onClick={confirmSignOut}
-                  className="flex-1 px-4 py-2 rounded-xl bg-foreground text-background hover:opacity-90 font-medium transition-opacity flex items-center justify-center gap-2"
+                  onClick={() => confirmSignOut(false)}
+                  disabled={isSubmitting}
+                  className="flex-1 px-4 py-2 rounded-xl bg-foreground text-background hover:opacity-90 font-medium transition-opacity flex items-center justify-center gap-2 text-sm disabled:opacity-50"
                 >
-                  <LogOut className="w-4 h-4" />
-                  Sign Out
+                  {isSubmitting ? "Signing out..." : (
+                    <>
+                      <LogOut className="w-4 h-4" />
+                      Sign Out
+                    </>
+                  )}
                 </button>
               </div>
             </motion.div>
           </div>
         )}
       </AnimatePresence>
-            <AnimatePresence>
-          {showEarlySignOutModal && (
-            <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                className="bg-background border border-border rounded-2xl p-6 w-full max-w-sm shadow-2xl text-center"
+
+      {/* Custom Early Sign-Out Modal (Before 5:00 PM) */}
+      <AnimatePresence>
+        {showEarlySignOutModal && (
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-card border border-border rounded-2xl p-6 w-full max-w-sm shadow-2xl relative"
+            >
+              <button 
+                onClick={() => setShowEarlySignOutModal(false)}
+                className="absolute top-4 right-4 text-muted-foreground hover:text-foreground transition-colors"
               >
-                <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center mx-auto mb-4">
-                  <AlertCircle className="w-6 h-6 text-red-500" />
+                <X className="w-5 h-5" />
+              </button>
+
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Clock className="w-5 h-5" />
                 </div>
-                <h2 className="text-xl font-bold mb-2">Too Early to Sign Out</h2>
-                <p className="text-sm text-muted-foreground mb-6">
-                  You can only sign out after 5:00 PM. Please continue your work until then.
-                </p>
+                <div>
+                  <h2 className="text-lg font-bold text-foreground">Early Sign Out</h2>
+                  <p className="text-xs text-muted-foreground">Standard Telecaller shift ends at 5:00 PM</p>
+                </div>
+              </div>
+
+              <div className="space-y-3 mb-4">
+                <div className="flex justify-between items-center p-3 bg-secondary/30 rounded-xl border border-border">
+                  <span className="text-xs font-medium text-muted-foreground">Total New Interested:</span>
+                  <span className="text-lg font-bold text-foreground">{reportData.interested}</span>
+                </div>
+                <div className="flex justify-between items-center p-3 bg-emerald-50 rounded-xl border border-emerald-100">
+                  <span className="text-xs font-medium text-emerald-700">Converted Today:</span>
+                  <span className="text-lg font-bold text-emerald-700">{reportData.converted}</span>
+                </div>
+              </div>
+
+              <div className="space-y-4 mb-6">
+                <div>
+                  <label className="block text-xs font-semibold text-foreground mb-1.5">
+                    Reason for Leaving Early <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={earlyReason}
+                    onChange={(e) => setEarlyReason(e.target.value)}
+                    placeholder="Doctor appointment, emergency..."
+                    className="w-full px-4 py-2.5 bg-secondary/50 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-ring text-foreground"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-foreground mb-1.5">
+                    Daily Work Note <span className="text-red-500">*</span>
+                  </label>
+                  <textarea
+                    value={workNote}
+                    onChange={(e) => setWorkNote(e.target.value)}
+                    placeholder="Summary of today's calls and client responses..."
+                    className="w-full h-20 px-4 py-2.5 bg-secondary/50 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none text-foreground"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
                 <button 
                   onClick={() => setShowEarlySignOutModal(false)}
-                  className="w-full px-4 py-2 rounded-xl bg-foreground text-background hover:opacity-90 font-medium transition-opacity"
+                  disabled={isSubmitting}
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-secondary text-secondary-foreground hover:bg-secondary/80 font-medium transition-colors disabled:opacity-50 text-sm"
                 >
-                  Understood
+                  Cancel
                 </button>
-              </motion.div>
-            </div>
-          )}
-        </AnimatePresence>
-      </>
+                <button 
+                  onClick={() => confirmSignOut(true)}
+                  disabled={isSubmitting}
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-medium transition-opacity flex items-center justify-center gap-2 disabled:opacity-50 text-sm"
+                >
+                  {isSubmitting ? "Submitting..." : (
+                    <>
+                      <LogOut className="w-4 h-4" />
+                      Confirm Early Exit
+                    </>
+                  )}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }
 
-
-
-
+export default TelecallerSidebar;

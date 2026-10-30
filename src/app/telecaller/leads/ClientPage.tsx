@@ -427,7 +427,7 @@ export default function TelecallerLeadsPage() {
                     required
                     value={formData.name}
                     onChange={(e) => setFormData({...formData, name: e.target.value})}
-                    placeholder="e.g. John Doe"
+                    placeholder="John Doe"
                     className="w-full bg-background border border-border rounded-lg py-2.5 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-ring transition-all"
                   />
                 </div>
@@ -439,7 +439,7 @@ export default function TelecallerLeadsPage() {
                     required
                     value={formData.phone}
                     onChange={(e) => setFormData({...formData, phone: e.target.value})}
-                    placeholder="e.g. +91 9876543210"
+                    placeholder="+91 9876543210"
                     className="w-full bg-background border border-border rounded-lg py-2.5 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-ring transition-all"
                   />
                 </div>

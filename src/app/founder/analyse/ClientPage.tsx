@@ -5,6 +5,7 @@ import { db } from '@/lib/firebase';
 import { collection, query, getDocs, deleteDoc, doc } from 'firebase/firestore';
 import { BarChart2, Briefcase, CheckCircle, Clock, Trash2 } from 'lucide-react';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { useModal } from '@/components/CustomModalProvider';
 
 interface Project {
   id: string;
@@ -17,6 +18,7 @@ interface Project {
 }
 
 export default function AnalysePage() {
+  const { showAlert, showConfirm } = useModal();
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'All Time' | 'Today' | 'This Week' | 'This Month'>('All Time');
@@ -43,17 +45,31 @@ export default function AnalysePage() {
   const [viewMode, setViewMode] = useState<'all' | 'active' | 'completed'>('completed');
   const [showCharts, setShowCharts] = useState(false);
   const handleClearAll = async () => {
-    if (confirm("Are you sure you want to delete ALL projects and analytics data? This action cannot be undone.")) {
+    const ok = await showConfirm({
+      title: "Clear All Analytics Data",
+      message: "Are you sure you want to delete ALL projects and analytics data? This action cannot be undone.",
+      confirmText: "Delete All",
+      isDestructive: true
+    });
+    if (ok) {
       try {
         const q = query(collection(db, 'projects'));
         const snap = await getDocs(q);
         const promises = snap.docs.map(d => deleteDoc(d.ref));
         await Promise.all(promises);
         setProjects([]);
-        alert("All projects have been cleared successfully.");
+        await showAlert({
+          title: "Cleared Successfully",
+          message: "All projects have been cleared successfully.",
+          type: "success"
+        });
       } catch (err) {
         console.error(err);
-        alert("Error clearing projects.");
+        await showAlert({
+          title: "Error",
+          message: "Error clearing projects.",
+          type: "error"
+        });
       }
     }
   };

@@ -6,7 +6,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '@/lib/firebase';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { TopNav } from '@/components/TopNav';
-import TelecallerSidebar from '@/components/TelecallerSidebar';
+import { TelecallerSidebar } from '@/components/TelecallerSidebar';
 
 import { AttendanceProvider } from '@/components/AttendanceProvider';
 import { GlobalAttendanceModal } from '@/components/GlobalAttendanceModal';

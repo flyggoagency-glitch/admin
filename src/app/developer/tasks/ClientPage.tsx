@@ -170,7 +170,7 @@ export default function TasksPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-muted-foreground mb-1.5 uppercase tracking-wide">Project Brief</label>
-                <div className="bg-secondary/50 border border-border rounded-lg px-4 py-3 text-sm text-foreground leading-relaxed cursor-not-allowed whitespace-pre-wrap">
+                <div className="bg-secondary/50 border border-border rounded-lg px-4 py-3 text-sm text-foreground leading-relaxed cursor-not-allowed whitespace-pre-wrap break-words">
                   {selectedTask.projectDetails || 'No brief provided.'}
                 </div>
               </div>

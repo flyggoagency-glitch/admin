@@ -14,6 +14,7 @@ import { db } from '@/lib/firebase';
 import { collection, doc, query, where, getDocs, getDoc, collectionGroup, updateDoc } from 'firebase/firestore';
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
 import Link from 'next/link';
+import { useModal } from '@/components/CustomModalProvider';
 
 interface AttendanceRecord {
   email: string;
@@ -25,6 +26,7 @@ interface AttendanceRecord {
 }
 
 export default function FounderDashboard() {
+  const { showAlert, showConfirm } = useModal();
   const [teamMembers, setTeamMembers] = useState<AttendanceRecord[]>([]);
   const [recentProjects, setRecentProjects] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -213,19 +215,37 @@ export default function FounderDashboard() {
 
   const handleRequestUpdate = async (memberDocId: string | undefined, email: string) => {
     if (!memberDocId) {
-      alert('Cannot find user record to ping. Make sure they are correctly added in the Team page.');
+      await showAlert({
+        title: "Member Not Found",
+        message: "Cannot find user record to ping. Make sure they are correctly added in the Team page.",
+        type: "warning"
+      });
       return;
     }
     
-    if (confirm(`Force an urgent update from ${email}? They will be blocked from using the app until they reply.`)) {
+    const ok = await showConfirm({
+      title: "Request Urgent Update",
+      message: `Force an urgent update from ${email}? They will be prompted until they reply.`,
+      confirmText: "Request Update",
+      isDestructive: false
+    });
+    if (ok) {
       try {
         await updateDoc(doc(db, 'team_members', memberDocId), { 
           updateRequested: true 
         });
-        alert('Update requested! The developer will be blocked until they submit an update.');
+        await showAlert({
+          title: "Update Requested",
+          message: "The team member has been notified to submit an update.",
+          type: "success"
+        });
       } catch (error: any) {
         console.error('Failed to request update:', error);
-        alert('Failed to request update. Check console for details.');
+        await showAlert({
+          title: "Request Failed",
+          message: "Failed to request update. Check console for details.",
+          type: "error"
+        });
       }
     }
   };

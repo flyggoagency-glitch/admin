@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { doc, getDoc, setDoc, query, collection, where, getDocs } from 'firebase/firestore';
+import { doc, getDoc, setDoc, query, collection, where, getDocs, serverTimestamp } from 'firebase/firestore';
 
 interface AttendanceContextType {
   hasMarkedAttendance: boolean;
@@ -28,7 +28,18 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
 
   const getTodayDocId = () => {
     const today = new Date();
-    return `${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}`;
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const dd = String(today.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  };
+
+  const getTodayDateFormatted = () => {
+    const today = new Date();
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const dd = String(today.getDate()).padStart(2, '0');
+    return `${dd}/${mm}/${yyyy}`;
   };
 
   useEffect(() => {
@@ -44,9 +55,18 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
             }
           }
 
-          const attendanceRef = doc(db, 'users', currentUser.uid, 'attendance', getTodayDocId());
-          const docSnap = await getDoc(attendanceRef);
+          const primaryDocId = getTodayDocId();
+          const attendanceRef = doc(db, 'users', currentUser.uid, 'attendance', primaryDocId);
+          let docSnap = await getDoc(attendanceRef);
           
+          if (!docSnap.exists()) {
+            const today = new Date();
+            const unpadded = `${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}`;
+            if (unpadded !== primaryDocId) {
+              docSnap = await getDoc(doc(db, 'users', currentUser.uid, 'attendance', unpadded));
+            }
+          }
+
           if (docSnap.exists()) {
             const data = docSnap.data();
             setHasMarkedAttendance(true);
@@ -84,10 +104,13 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
       description,
       timestamp: Date.now(),
       timeString,
+      checkInTime: timeString,
       isLate,
       status: isLate ? 'Late' : 'Present',
-      date: getTodayDocId(),
-      email: user.email || 'Unknown'
+      date: getTodayDateFormatted(),
+      dateId: getTodayDocId(),
+      email: user.email || 'Unknown',
+      updatedAt: serverTimestamp()
     };
 
     try {

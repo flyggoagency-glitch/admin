@@ -19,7 +19,9 @@ export const metadata: Metadata = {
 
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { RoleGuardWrapper as RoleGuard } from "@/components/RoleGuardWrapper";
+import { GlobalAuthGuardWrapper as GlobalAuthGuard } from "@/components/GlobalAuthGuardWrapper";
 import { MobileBlocker } from "@/components/MobileBlocker";
+import { CustomModalProvider } from "@/components/CustomModalProvider";
 
 export default function RootLayout({
   children,
@@ -29,7 +31,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`\${geistSans.variable} \${geistMono.variable} antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         <ThemeProvider
           attribute="class"
@@ -37,9 +39,12 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          <MobileBlocker />
-          <RoleGuard />
-          {children}
+          <CustomModalProvider>
+            <MobileBlocker />
+            <RoleGuard />
+            <GlobalAuthGuard />
+            {children}
+          </CustomModalProvider>
         </ThemeProvider>
       </body>
     </html>

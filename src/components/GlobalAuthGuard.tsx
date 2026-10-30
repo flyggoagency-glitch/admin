@@ -13,9 +13,15 @@ export function GlobalAuthGuard() {
     let unsubscribeSnapshot: (() => void) | undefined;
 
     const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
+      if (unsubscribeSnapshot) {
+        unsubscribeSnapshot();
+        unsubscribeSnapshot = undefined;
+      }
+
       if (user && user.email) {
-        // We only enforce this for non-founders. 
-        if (user.email === 'founder@flyggo.in' || user.email === 'founder@flyggo.com') {
+        const emailLower = user.email.toLowerCase();
+        // Built-in founder accounts bypass the team_members removal check
+        if (emailLower === 'founder@flyggo.in' || emailLower === 'founder@flyggo.com') {
           return;
         }
 
@@ -26,22 +32,30 @@ export function GlobalAuthGuard() {
             console.warn("Account removed from team_members. Forcing sign out.");
             try {
               await signOut(auth);
-              router.push('/login');
             } catch (err) {
               console.error(err);
+            }
+            router.push('/login?error=' + encodeURIComponent('kindly contact team'));
+          } else {
+            const memberData = snapshot.docs[0].data();
+            const status = (memberData.status || 'active').toLowerCase();
+            if (status === 'inactive') {
+              console.warn("Account marked inactive in team_members. Forcing sign out.");
+              try {
+                await signOut(auth);
+              } catch (err) {
+                console.error(err);
+              }
+              router.push('/login?error=' + encodeURIComponent('kindly contact team'));
             }
           }
         }, async (error) => {
           console.warn("Auth guard listener error (likely account deleted):", error);
-          // If we get permission denied, they are likely deleted from the system
           try {
             await signOut(auth);
-            router.push('/login');
           } catch (err) {}
+          router.push('/login?error=' + encodeURIComponent('kindly contact team'));
         });
-      } else {
-        // If not logged in at all, push to login
-        router.push('/login');
       }
     });
 

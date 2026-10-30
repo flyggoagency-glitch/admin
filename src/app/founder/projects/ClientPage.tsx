@@ -6,6 +6,7 @@ import { collection, query, getDocs, addDoc, deleteDoc, doc, serverTimestamp } f
 import { Plus, Briefcase, Calendar, Trash2, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
+import { useModal } from '@/components/CustomModalProvider';
 
 interface Project {
   id: string;
@@ -24,6 +25,7 @@ interface TeamMember {
 }
 
 export default function ProjectAssignmentsPage() {
+  const { showAlert, showConfirm } = useModal();
   const [projects, setProjects] = useState<Project[]>([]);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [loading, setLoading] = useState(true);
@@ -161,7 +163,13 @@ export default function ProjectAssignmentsPage() {
   };
 
   const handleDeleteProject = async (projectId: string) => {
-    if (confirm('Are you sure you want to delete this project? This action cannot be undone.')) {
+    const ok = await showConfirm({
+      title: "Delete Project",
+      message: "Are you sure you want to delete this project? This action cannot be undone.",
+      confirmText: "Delete",
+      isDestructive: true
+    });
+    if (ok) {
       try {
         await deleteDoc(doc(db, 'projects', projectId));
         fetchProjects();
@@ -255,7 +263,7 @@ export default function ProjectAssignmentsPage() {
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-foreground mb-1">Project Title</label>
-                    <input type="text" value={newTitle} onChange={e => setNewTitle(e.target.value)} required className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="E.g., Client Portal MVP" />
+                    <input type="text" value={newTitle} onChange={e => setNewTitle(e.target.value)} required className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="Client Portal MVP" />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-foreground mb-1">Assign To</label>

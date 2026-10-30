@@ -8,6 +8,7 @@ import { Plus, Filter, ArrowDownRight, ArrowUpRight, Loader2, ArrowUpDown, India
 import { motion, AnimatePresence } from 'framer-motion';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { useModal } from '@/components/CustomModalProvider';
 
 interface Transaction {
   id: string;
@@ -20,6 +21,7 @@ interface Transaction {
 }
 
 export default function AccountsGeneralPage() {
+  const { showAlert, showConfirm } = useModal();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -60,17 +62,31 @@ export default function AccountsGeneralPage() {
 
     const handleClearAll = async () => {
     if (!auth.currentUser) return;
-    if (confirm("Are you sure you want to delete ALL ledger transactions? This action cannot be undone.")) {
+    const ok = await showConfirm({
+      title: "Clear All Transactions",
+      message: "Are you sure you want to delete ALL ledger transactions? This action cannot be undone.",
+      confirmText: "Delete All",
+      isDestructive: true
+    });
+    if (ok) {
       try {
         const q = query(collection(db, 'users', auth.currentUser.uid, 'accounts_ledger'));
         const snap = await getDocs(q);
         const promises = snap.docs.map(d => deleteDoc(d.ref));
         await Promise.all(promises);
         setTransactions([]);
-        alert("All transactions have been cleared successfully.");
+        await showAlert({
+          title: "Cleared Successfully",
+          message: "All transactions have been cleared successfully.",
+          type: "success"
+        });
       } catch (err) {
         console.error(err);
-        alert("Error clearing transactions.");
+        await showAlert({
+          title: "Error",
+          message: "Error clearing transactions.",
+          type: "error"
+        });
       }
     }
   };
@@ -192,7 +208,13 @@ export default function AccountsGeneralPage() {
 
   const handleDeleteEntry = async (id: string) => {
     if (!auth.currentUser) return;
-    if (confirm('Are you sure you want to delete this entry? This action cannot be undone.')) {
+    const ok = await showConfirm({
+      title: "Delete Entry",
+      message: "Are you sure you want to delete this entry? This action cannot be undone.",
+      confirmText: "Delete",
+      isDestructive: true
+    });
+    if (ok) {
       try {
         await deleteDoc(doc(db, 'users', auth.currentUser.uid, 'accounts_ledger', id));
         fetchLedger(auth.currentUser);

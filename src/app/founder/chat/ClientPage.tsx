@@ -6,6 +6,7 @@ import { db, auth } from '@/lib/firebase';
 import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDoc, doc, getDocs, where, deleteDoc, updateDoc } from 'firebase/firestore';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import Link from 'next/link';
+import { useModal } from '@/components/CustomModalProvider';
 
 interface Message {
   id: string;
@@ -29,6 +30,7 @@ interface TeamMember {
 }
 
 export default function TeamChatPage() {
+  const { showAlert, showConfirm } = useModal();
   const [messages, setMessages] = useState<Message[]>([]);
   const [newMessage, setNewMessage] = useState('');
   const [user, setUser] = useState<User | null>(null);
@@ -179,30 +181,42 @@ export default function TeamChatPage() {
       });
     } catch (error) {
       console.error("Error sending message:", error);
-      alert("Failed to send message. Please try again.");
+      await showAlert("Failed to send message. Please try again.");
     } finally {
       setSending(false);
     }
   };
 
   const handleDeleteMessage = async (messageId: string) => {
-    if (!confirm('Are you sure you want to delete this message for everyone?')) return;
+    const ok = await showConfirm({
+      title: "Delete Message",
+      message: "Are you sure you want to delete this message for everyone?",
+      confirmText: "Delete",
+      isDestructive: true
+    });
+    if (!ok) return;
     try {
       await deleteDoc(doc(db, 'team_messages', messageId));
     } catch (error) {
       console.error("Error deleting message:", error);
-      alert("Failed to delete message.");
+      await showAlert("Failed to delete message.");
     }
   };
 
   const handleClearAll = async () => {
-    if (!confirm('Are you absolutely sure you want to clear this entire chat history? This cannot be undone.')) return;
+    const ok = await showConfirm({
+      title: "Clear Chat History",
+      message: "Are you absolutely sure you want to clear this entire chat history? This cannot be undone.",
+      confirmText: "Clear All",
+      isDestructive: true
+    });
+    if (!ok) return;
     try {
       const promises = messages.map(msg => deleteDoc(doc(db, 'team_messages', msg.id)));
       await Promise.all(promises);
     } catch (error) {
       console.error("Error clearing chat:", error);
-      alert("Failed to clear chat history.");
+      await showAlert("Failed to clear chat history.");
     }
   };
 

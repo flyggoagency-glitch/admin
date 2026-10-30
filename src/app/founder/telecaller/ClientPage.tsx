@@ -6,6 +6,7 @@ import { collection, query, onSnapshot, doc, updateDoc, serverTimestamp, addDoc,
 import { onAuthStateChanged } from 'firebase/auth';
 import { Check, X, Loader2, PhoneCall, RefreshCw, Trash2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useModal } from '@/components/CustomModalProvider';
 
 interface Lead {
   id: string;
@@ -19,6 +20,7 @@ interface Lead {
 }
 
 export default function FounderTelecallerPage() {
+  const { showAlert, showConfirm } = useModal();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
@@ -55,13 +57,23 @@ export default function FounderTelecallerPage() {
     return () => unsubscribeAuth();
   }, [refreshTrigger]);
 
-    const handleDeleteLead = async (leadId: string) => {
-    if (confirm("Are you sure you want to delete this lead? This cannot be undone.")) {
+  const handleDeleteLead = async (leadId: string) => {
+    const ok = await showConfirm({
+      title: "Delete Lead",
+      message: "Are you sure you want to delete this lead? This cannot be undone.",
+      confirmText: "Delete",
+      isDestructive: true
+    });
+    if (ok) {
       try {
         await deleteDoc(doc(db, 'leads', leadId));
       } catch (error) {
         console.error("Error deleting lead:", error);
-        alert("Failed to delete lead.");
+        await showAlert({
+          title: "Delete Failed",
+          message: "Failed to delete lead.",
+          type: "error"
+        });
       }
     }
   };

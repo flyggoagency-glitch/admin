@@ -5,12 +5,14 @@ import { db } from '@/lib/firebase';
 import { collection, doc, onSnapshot, setDoc, deleteDoc } from 'firebase/firestore';
 import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useModal } from '@/components/CustomModalProvider';
 
 interface CalendarViewProps {
   isFounder?: boolean;
 }
 
 export function CalendarView({ isFounder = false }: CalendarViewProps) {
+  const { showAlert } = useModal();
   const [currentDate, setCurrentDate] = useState(new Date());
   const [customHolidays, setCustomHolidays] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
@@ -40,7 +42,11 @@ export function CalendarView({ isFounder = false }: CalendarViewProps) {
   const toggleHoliday = async (dateStr: string, isSunday: boolean) => {
     if (!isFounder) return;
     if (isSunday) {
-      alert("Sundays are default holidays and cannot be changed.");
+      await showAlert({
+        title: "Standard Holiday",
+        message: "Sundays are default company holidays and cannot be changed.",
+        type: "info"
+      });
       return;
     }
 

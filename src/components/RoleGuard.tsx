@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth, db } from '@/lib/firebase';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 
@@ -13,10 +13,12 @@ export function RoleGuard() {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user?.email) {
-        const isFounderEmail = user.email === 'founder@flyggo.in' || user.email === 'founder@flyggo.com';
+        const emailLower = user.email.toLowerCase();
+        const isFounderEmail = emailLower === 'founder@flyggo.in' || emailLower === 'founder@flyggo.com';
+
         if (isFounderEmail) {
-          if (!pathname.startsWith('/founder')) {
-             router.replace('/founder/dashboard');
+          if (pathname === '/login' || pathname === '/') {
+            router.replace('/founder/dashboard');
           }
           return;
         }
@@ -26,26 +28,38 @@ export function RoleGuard() {
           const querySnapshot = await getDocs(q);
           if (!querySnapshot.empty) {
             const memberData = querySnapshot.docs[0].data();
-            const role = memberData.role?.toLowerCase() || 'developer';
-            
+            const role = (memberData.role || '').toLowerCase();
+            const status = (memberData.status || 'active').toLowerCase();
+
+            if (status === 'inactive') {
+              await signOut(auth);
+              router.replace('/login?error=' + encodeURIComponent('kindly contact team'));
+              return;
+            }
+
             if (role === 'founder') {
-              if (!pathname.startsWith('/founder')) {
+              if (pathname === '/login' || pathname === '/') {
                 router.replace('/founder/dashboard');
               }
             } else if (role === 'telecaller') {
-              if (pathname.startsWith('/founder') || pathname.startsWith('/developer')) {
+              if (pathname.startsWith('/founder') || pathname.startsWith('/developer') || pathname === '/login' || pathname === '/') {
                 router.replace('/telecaller/dashboard');
               }
+            } else if (role === 'developer') {
+              if (pathname.startsWith('/founder') || pathname.startsWith('/telecaller') || pathname === '/login' || pathname === '/') {
+                router.replace('/developer/dashboard');
+              }
             } else {
-              // Developer or other non-founder roles
-              if (pathname.startsWith('/founder') || pathname.startsWith('/telecaller')) {
+              // Any other team member defaults to developer dashboard
+              if (pathname.startsWith('/founder') || pathname.startsWith('/telecaller') || pathname === '/login' || pathname === '/') {
                 router.replace('/developer/dashboard');
               }
             }
           } else {
             // User not found in team_members and not a founder
             if (pathname.startsWith('/founder') || pathname.startsWith('/developer') || pathname.startsWith('/telecaller')) {
-              router.replace('/login');
+              await signOut(auth);
+              router.replace('/login?error=' + encodeURIComponent('kindly contact team'));
             }
           }
         } catch (error) {
