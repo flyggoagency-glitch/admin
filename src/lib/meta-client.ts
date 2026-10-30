@@ -1,0 +1,247 @@
+import { auth } from './firebase';
+
+async function getAuthHeaders(): Promise<HeadersInit> {
+  const currentUser = auth.currentUser;
+  const headers: HeadersInit = {
+    'Content-Type': 'application/json',
+  };
+
+  if (currentUser) {
+    try {
+      const token = await currentUser.getIdToken();
+      headers['Authorization'] = `Bearer ${token}`;
+    } catch (err) {
+      console.warn('Could not retrieve Firebase ID token:', err);
+    }
+  }
+
+  return headers;
+}
+
+export interface MetaStatusResponse {
+  connected: boolean;
+  connectedAt?: number;
+  lastSyncAt?: number | null;
+  selectedAccountId?: string;
+  selectedAccount?: {
+    id: string;
+    account_id: string;
+    name: string;
+    currency: string;
+    timezone_name: string;
+    account_status: number;
+  } | null;
+  currency: string;
+  status: 'connected' | 'disconnected' | 'expired' | 'error';
+  lastError?: string | null;
+  adAccounts: Array<{
+    id: string;
+    account_id: string;
+    name: string;
+    currency: string;
+    timezone_name: string;
+    account_status: number;
+    balance?: string;
+    spend_cap?: string;
+  }>;
+  autoSyncEnabled?: boolean;
+}
+
+export interface MetaDataResponse {
+  connected: boolean;
+  currency: string;
+  lastSyncedAt?: number | null;
+  overview: {
+    spend: number;
+    impressions: number;
+    reach: number;
+    clicks: number;
+    ctr: number;
+    cpc: number;
+    cpm: number;
+    results: number;
+    cost_per_result: number;
+  };
+  campaigns: Array<{
+    id: string;
+    name: string;
+    status: string;
+    effective_status: string;
+    objective: string;
+    daily_budget?: string;
+    lifetime_budget?: string;
+    start_time?: string;
+    stop_time?: string;
+    insights?: {
+      spend: number;
+      impressions: number;
+      reach: number;
+      clicks: number;
+      ctr: number;
+      cpc: number;
+      cpm: number;
+      results: number;
+      cost_per_result: number;
+    };
+  }>;
+  dailyTrends: Array<{
+    date: string;
+    spend: number;
+    impressions: number;
+    reach: number;
+    clicks: number;
+    ctr: number;
+    cpc: number;
+    results: number;
+  }>;
+}
+
+export async function fetchMetaStatus(): Promise<MetaStatusResponse> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/meta/accounts', { method: 'GET', headers });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch Meta status (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function selectMetaAdAccount(accountId: string): Promise<any> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/meta/accounts', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ accountId }),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.error || `Failed to select ad account (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function disconnectMetaIntegration(): Promise<any> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/meta/accounts', {
+    method: 'DELETE',
+    headers,
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to disconnect Meta account (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function getMetaOAuthUrl(): Promise<string> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/meta/auth-url', { method: 'GET', headers });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.error || `Failed to generate Meta auth URL (${res.status})`);
+  }
+  const data = await res.json();
+  return data.url;
+}
+
+export async function triggerMetaSync(): Promise<any> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/meta/sync', { method: 'POST', headers });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.error || `Failed to sync Meta data (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchMetaData(datePreset: string = 'maximum'): Promise<MetaDataResponse> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/meta/data?date_preset=${encodeURIComponent(datePreset)}`, {
+    method: 'GET',
+    headers,
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to load Meta advertising data (${res.status})`);
+  }
+  return res.json();
+}
+
+export interface MetaConfigResponse {
+  configured: boolean;
+  appId: string;
+  hasSecret: boolean;
+  configId: string;
+}
+
+export async function fetchMetaConfig(): Promise<MetaConfigResponse> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/meta/config', { method: 'GET', headers });
+  if (!res.ok) {
+    throw new Error('Failed to fetch Meta configuration');
+  }
+  return res.json();
+}
+
+export async function saveMetaConfig(config: { appId: string; appSecret?: string; configId?: string }): Promise<any> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/meta/config', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(config),
+  });
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.error || 'Failed to save Meta configuration');
+  }
+  return res.json();
+}
+
+export interface MetaDiaryResponse {
+  connected: boolean;
+  currency: string;
+  accountName?: string;
+  accountId?: string;
+  lastSyncedAt?: number | null;
+  today: {
+    date: string;
+    hasActiveAds: boolean;
+    activeAdsCount: number;
+    totalSpendTillNow: number;
+    chatsStarted: number;
+    impressions: number;
+    clicks: number;
+    ctr: number;
+    costPerChat: number;
+    activeCampaigns: Array<{
+      id: string;
+      name: string;
+      status: string;
+      objective: string;
+      dailyBudget?: string;
+      spendToday: number;
+      chatsStartedToday: number;
+      costPerChatToday: number;
+      clicksToday: number;
+      impressionsToday: number;
+    }>;
+  };
+  dailyLogs: Array<{
+    date: string;
+    hasActiveAds: boolean;
+    spend: number;
+    chatsStarted: number;
+    costPerChat: number;
+    clicks: number;
+    impressions: number;
+  }>;
+}
+
+export async function fetchMetaDiary(): Promise<MetaDiaryResponse> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/meta/diary', {
+    method: 'GET',
+    headers,
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to load Daily Diary data (${res.status})`);
+  }
+  return res.json();
+}

@@ -1,0 +1,466 @@
+/**
+ * Meta Marketing API Client & Server Safe Utilities
+ * Securely handles OAuth URLs, tokens, types, ad accounts, campaigns, and insights.
+ * Safe to import from both Client Components and Server Routes.
+ */
+
+export function getMetaAppId(): string {
+  return process.env.META_APP_ID || process.env.NEXT_PUBLIC_META_APP_ID || '';
+}
+
+export function getMetaAppSecret(): string {
+  return process.env.META_APP_SECRET || '';
+}
+
+export function getMetaConfigId(): string {
+  return process.env.META_CONFIG_ID || '';
+}
+
+export function getMetaGraphApiVersion(): string {
+  return process.env.META_GRAPH_API_VERSION || 'v21.0';
+}
+
+export function getAppUrl(): string {
+  return process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
+}
+
+export const META_GRAPH_API_VERSION = process.env.META_GRAPH_API_VERSION || 'v21.0';
+export const META_APP_ID = process.env.META_APP_ID || process.env.NEXT_PUBLIC_META_APP_ID || '';
+export const META_APP_SECRET = process.env.META_APP_SECRET || '';
+export const META_CONFIG_ID = process.env.META_CONFIG_ID || '';
+export const APP_URL = process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || 'https://admin.flyggo.com';
+
+export interface MetaAdAccount {
+  id: string; // e.g. "act_123456789"
+  account_id: string; // e.g. "123456789"
+  name: string;
+  account_status: number; // 1 = ACTIVE, 2 = DISABLED, 3 = UNSETTLED, 7 = PENDING_RISK_REVIEW, etc.
+  currency: string; // e.g. "INR", "USD"
+  timezone_name: string;
+  balance?: string;
+  spend_cap?: string;
+}
+
+export interface MetaCampaign {
+  id: string;
+  name: string;
+  status: 'ACTIVE' | 'PAUSED' | 'DELETED' | 'ARCHIVED' | string;
+  effective_status: string; // e.g. "ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "IN_PROCESS", "WITH_ISSUES"
+  objective: string;
+  daily_budget?: string;
+  lifetime_budget?: string;
+  start_time?: string;
+  stop_time?: string;
+  created_time?: string;
+  updated_time?: string;
+  insights?: MetaInsightData;
+}
+
+export interface MetaInsightData {
+  spend: number;
+  impressions: number;
+  reach: number;
+  clicks: number;
+  ctr: number; // percentage
+  cpc: number; // cost per click
+  cpm: number; // cost per 1,000 impressions
+  results: number; // leads, purchases, or conversions
+  cost_per_result: number;
+  chatsStarted?: number; // messaging conversations started (WhatsApp, Messenger, Instagram)
+  date_start?: string;
+  date_stop?: string;
+}
+
+export interface MetaDailyTrend {
+  date: string;
+  spend: number;
+  impressions: number;
+  reach: number;
+  clicks: number;
+  ctr: number;
+  cpc: number;
+  results: number;
+  chatsStarted?: number;
+}
+
+export interface MetaIntegrationConfig {
+  connected: boolean;
+  connectedAt?: number;
+  lastSyncAt?: number | null;
+  selectedAccountId?: string;
+  accountName?: string;
+  currency?: string;
+  status: 'connected' | 'disconnected' | 'expired' | 'error';
+  lastError?: string | null;
+  adAccounts: MetaAdAccount[];
+  autoSyncEnabled?: boolean;
+  autoSyncIntervalMinutes?: number;
+}
+
+/**
+ * Builds the official Meta OAuth Authorization URL
+ */
+export function buildMetaOAuthUrl(
+  redirectUri: string, 
+  state: string, 
+  customAppId?: string, 
+  customConfigId?: string
+): string {
+  const appId = customAppId || getMetaAppId();
+  const configId = customConfigId || getMetaConfigId();
+  const apiVersion = getMetaGraphApiVersion();
+  const baseUrl = `https://www.facebook.com/${apiVersion}/dialog/oauth`;
+  const params = new URLSearchParams({
+    client_id: appId,
+    redirect_uri: redirectUri,
+    state: state,
+    response_type: 'code',
+  });
+
+  // If using Facebook Login for Business with Configuration ID
+  if (configId) {
+    params.set('config_id', configId);
+  } else {
+    // Official Marketing API read permission (includes Ads Insights)
+    const scopes = process.env.META_SCOPES || 'ads_read';
+    params.set('scope', scopes);
+  }
+
+  return `${baseUrl}?${params.toString()}`;
+}
+
+/**
+ * Exchanges OAuth authorization code for a 60-day long-lived access token
+ */
+export async function exchangeCodeForLongLivedToken(
+  code: string,
+  redirectUri: string,
+  customAppId?: string,
+  customAppSecret?: string
+): Promise<{ accessToken: string; expiresIn: number }> {
+  const appId = customAppId || getMetaAppId();
+  const appSecret = customAppSecret || getMetaAppSecret();
+  const apiVersion = getMetaGraphApiVersion();
+
+  if (!appId || !appSecret) {
+    throw new Error('Meta App ID and App Secret must be configured in environment variables or Settings.');
+  }
+
+  // 1. Get short-lived token
+  const tokenUrl = `https://graph.facebook.com/${apiVersion}/oauth/access_token?` + new URLSearchParams({
+    client_id: appId,
+    client_secret: appSecret,
+    redirect_uri: redirectUri,
+    code: code,
+  }).toString();
+
+  const tokenRes = await fetch(tokenUrl);
+  const tokenData = await tokenRes.json();
+
+  if (!tokenRes.ok || tokenData.error) {
+    const errorMsg = tokenData.error?.message || 'Failed to exchange authorization code';
+    throw new Error(`Meta Token Error: ${errorMsg}`);
+  }
+
+  const shortLivedToken = tokenData.access_token;
+
+  // 2. Upgrade to 60-day long-lived token
+  const longLivedUrl = `https://graph.facebook.com/${apiVersion}/oauth/access_token?` + new URLSearchParams({
+    grant_type: 'fb_exchange_token',
+    client_id: appId,
+    client_secret: appSecret,
+    fb_exchange_token: shortLivedToken,
+  }).toString();
+
+  const longLivedRes = await fetch(longLivedUrl);
+  const longLivedData = await longLivedRes.json();
+
+  if (!longLivedRes.ok || longLivedData.error) {
+    // If long-lived exchange fails, fall back to short-lived token gracefully
+    return {
+      accessToken: shortLivedToken,
+      expiresIn: tokenData.expires_in || 5184000,
+    };
+  }
+
+  return {
+    accessToken: longLivedData.access_token,
+    expiresIn: longLivedData.expires_in || 5184000, // 60 days in seconds
+  };
+}
+
+/**
+ * Fetches all ad accounts accessible by the authorized Meta user
+ */
+export async function fetchAccessibleAdAccounts(accessToken: string): Promise<MetaAdAccount[]> {
+  const url = `https://graph.facebook.com/${META_GRAPH_API_VERSION}/me/adaccounts?` + new URLSearchParams({
+    fields: 'id,account_id,name,account_status,currency,timezone_name,balance,spend_cap',
+    limit: '50',
+    access_token: accessToken,
+  }).toString();
+
+  const res = await fetch(url);
+  const data = await res.json();
+
+  if (!res.ok || data.error) {
+    throw new Error(data.error?.message || 'Failed to fetch ad accounts from Meta Graph API');
+  }
+
+  return (data.data || []).map((acc: any) => ({
+    id: acc.id,
+    account_id: acc.account_id || acc.id.replace('act_', ''),
+    name: acc.name || `Ad Account (${acc.account_id || acc.id})`,
+    account_status: acc.account_status ?? 1,
+    currency: acc.currency || 'INR',
+    timezone_name: acc.timezone_name || 'Asia/Kolkata',
+    balance: acc.balance,
+    spend_cap: acc.spend_cap,
+  }));
+}
+
+/**
+ * Fetches campaigns for the selected ad account
+ */
+export async function fetchAdAccountCampaigns(
+  adAccountId: string,
+  accessToken: string
+): Promise<MetaCampaign[]> {
+  const formattedId = adAccountId.startsWith('act_') ? adAccountId : `act_${adAccountId}`;
+  const url = `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedId}/campaigns?` + new URLSearchParams({
+    fields: 'id,name,status,effective_status,objective,daily_budget,lifetime_budget,start_time,stop_time,created_time,updated_time',
+    limit: '100',
+    access_token: accessToken,
+  }).toString();
+
+  const res = await fetch(url);
+  const data = await res.json();
+
+  if (!res.ok || data.error) {
+    throw new Error(data.error?.message || `Failed to fetch campaigns for ${adAccountId}`);
+  }
+
+  return data.data || [];
+}
+
+/**
+ * Parses Meta Insights response data into standard metrics
+ */
+export function parseInsightRow(row: any): MetaInsightData {
+  if (!row) {
+    return {
+      spend: 0,
+      impressions: 0,
+      reach: 0,
+      clicks: 0,
+      ctr: 0,
+      cpc: 0,
+      cpm: 0,
+      results: 0,
+      cost_per_result: 0,
+    };
+  }
+
+  const spend = parseFloat(row.spend || '0');
+  const impressions = parseInt(row.impressions || '0', 10);
+  const reach = parseInt(row.reach || '0', 10);
+  const clicks = parseInt(row.clicks || '0', 10);
+  const ctr = parseFloat(row.ctr || '0');
+  const cpc = parseFloat(row.cpc || '0');
+  const cpm = parseFloat(row.cpm || '0');
+
+  // Compute messaging conversations / chats started (WhatsApp, Messenger, Instagram Direct)
+  let chatsStarted = 0;
+  if (Array.isArray(row.actions)) {
+    const messagingActions = [
+      'onsite_conversion.messaging_conversation_started_7d',
+      'onsite_conversion.messaging_first_reply',
+      'onsite_conversion.total_messaging_connection',
+      'messaging_conversation_started_7d',
+      'onsite_conversion.messaging_user_depth_2_message_send',
+      'contact_total',
+      'contact'
+    ];
+    for (const actionType of messagingActions) {
+      const match = row.actions.find((a: any) => a.action_type === actionType);
+      if (match && parseInt(match.value, 10) > 0) {
+        chatsStarted = parseInt(match.value, 10);
+        break;
+      }
+    }
+  }
+
+  // Compute key results from actions (leads, purchases, messages, link clicks)
+  let results = 0;
+  if (Array.isArray(row.actions)) {
+    const primaryActions = ['lead', 'purchase', 'onsite_conversion.lead_grouped', 'contact', 'link_click'];
+    for (const actionType of primaryActions) {
+      const match = row.actions.find((a: any) => a.action_type === actionType);
+      if (match && parseInt(match.value, 10) > 0) {
+        results += parseInt(match.value, 10);
+        break; // Count primary conversion
+      }
+    }
+    // If no primary action found, take sum of top action
+    if (results === 0 && row.actions.length > 0) {
+      results = parseInt(row.actions[0].value || '0', 10);
+    }
+  }
+
+  // If results is still 0 but chats were started, use chatsStarted as results
+  if (results === 0 && chatsStarted > 0) {
+    results = chatsStarted;
+  }
+
+  const cost_per_result = results > 0 ? parseFloat((spend / results).toFixed(2)) : 0;
+
+  return {
+    spend,
+    impressions,
+    reach,
+    clicks,
+    ctr,
+    cpc,
+    cpm,
+    results,
+    cost_per_result,
+    chatsStarted,
+    date_start: row.date_start,
+    date_stop: row.date_stop,
+  };
+}
+
+/**
+ * Fetches overall Account Insights for a given date range
+ */
+export async function fetchAccountOverallInsights(
+  adAccountId: string,
+  accessToken: string,
+  datePreset: string = 'maximum'
+): Promise<MetaInsightData> {
+  const formattedId = adAccountId.startsWith('act_') ? adAccountId : `act_${adAccountId}`;
+  const url = `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedId}/insights?` + new URLSearchParams({
+    fields: 'spend,impressions,reach,clicks,ctr,cpc,cpm,actions,cost_per_action_type',
+    date_preset: datePreset,
+    access_token: accessToken,
+  }).toString();
+
+  const res = await fetch(url);
+  const data = await res.json();
+
+  if (!res.ok || data.error) {
+    throw new Error(data.error?.message || `Failed to fetch overall insights for ${adAccountId}`);
+  }
+
+  const firstRow = (data.data && data.data[0]) ? data.data[0] : null;
+  return parseInsightRow(firstRow);
+}
+
+/**
+ * Fetches campaign-level insights breakdown
+ */
+export async function fetchCampaignsWithInsights(
+  adAccountId: string,
+  accessToken: string,
+  datePreset: string = 'maximum'
+): Promise<MetaCampaign[]> {
+  const formattedId = adAccountId.startsWith('act_') ? adAccountId : `act_${adAccountId}`;
+
+  // Fetch campaigns and insights in parallel
+  const [campaigns, insightsRes] = await Promise.all([
+    fetchAdAccountCampaigns(adAccountId, accessToken),
+    fetch(`https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedId}/insights?` + new URLSearchParams({
+      level: 'campaign',
+      fields: 'campaign_id,campaign_name,spend,impressions,reach,clicks,ctr,cpc,cpm,actions,cost_per_action_type',
+      date_preset: datePreset,
+      limit: '100',
+      access_token: accessToken,
+    }).toString()).then(r => r.json()),
+  ]);
+
+  const insightsMap = new Map<string, MetaInsightData>();
+  if (insightsRes.data && Array.isArray(insightsRes.data)) {
+    for (const row of insightsRes.data) {
+      if (row.campaign_id) {
+        insightsMap.set(row.campaign_id, parseInsightRow(row));
+      }
+    }
+  }
+
+  return campaigns.map(camp => ({
+    ...camp,
+    insights: insightsMap.get(camp.id) || parseInsightRow(null),
+  }));
+}
+
+/**
+ * Fetches daily time-series performance data for charts
+ */
+export async function fetchDailyPerformanceTrends(
+  adAccountId: string,
+  accessToken: string,
+  datePreset: string = 'last_30d'
+): Promise<MetaDailyTrend[]> {
+  const formattedId = adAccountId.startsWith('act_') ? adAccountId : `act_${adAccountId}`;
+  const url = `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedId}/insights?` + new URLSearchParams({
+    fields: 'spend,impressions,reach,clicks,ctr,cpc,actions',
+    date_preset: datePreset,
+    time_increment: '1',
+    limit: '90',
+    access_token: accessToken,
+  }).toString();
+
+  const res = await fetch(url);
+  const data = await res.json();
+
+  if (!res.ok || data.error) {
+    return [];
+  }
+
+  return (data.data || []).map((row: any) => {
+    const parsed = parseInsightRow(row);
+    return {
+      date: row.date_start,
+      spend: parsed.spend,
+      impressions: parsed.impressions,
+      reach: parsed.reach,
+      clicks: parsed.clicks,
+      ctr: parsed.ctr,
+      cpc: parsed.cpc,
+      results: parsed.results,
+      chatsStarted: parsed.chatsStarted || 0,
+    };
+  });
+}
+
+/**
+ * Formats currency values properly (e.g. ₹ for INR with en-IN numbering, or actual currency)
+ */
+export function formatCurrency(amount: number, currencyCode: string = 'INR'): string {
+  const isINR = currencyCode?.toUpperCase() === 'INR';
+  
+  if (isINR) {
+    return `₹${amount.toLocaleString('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  }
+
+  try {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: currencyCode || 'USD',
+    }).format(amount);
+  } catch {
+    return `${currencyCode} ${amount.toFixed(2)}`;
+  }
+}
+
+/**
+ * Formats large numbers compactly (e.g. 1.2K, 3.4M)
+ */
+export function formatCompactNumber(num: number): string {
+  if (num >= 10000000) return `${(num / 10000000).toFixed(2)} Cr`;
+  if (num >= 100000) return `${(num / 100000).toFixed(2)} L`;
+  if (num >= 1000) return `${(num / 1000).toFixed(1)}k`;
+  return num.toLocaleString();
+}

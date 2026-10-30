@@ -47,3 +47,7 @@ next-env.d.ts
 # electron-builder
 /dist/
 
+ 
+# meta ad credentials and cache
+.meta-store.json
+.meta-credentials.json
