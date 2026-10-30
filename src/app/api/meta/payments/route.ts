@@ -16,155 +16,179 @@ export async function GET() {
         summary: {
           totalPaid: 0,
           totalTransactions: 0,
+          successfulCount: 0,
           lastPaymentDate: null,
           lastPaymentAmount: null,
           activePaymentMethod: 'None',
+          lifetimeAmountSpent: 0,
+          spendCap: null,
         },
       });
     }
 
     const accountId = state.selectedAccountId;
     const formattedAccountId = accountId.startsWith('act_') ? accountId : `act_${accountId}`;
+    const cleanAccountId = accountId.replace('act_', '');
     const accessToken = state.accessToken;
 
     // 1. Fetch live ad account details (wallet, funding sources, spend)
-    // 2. Fetch transactions from Meta Graph API
-    const [accountDetailsRes, transactionsRes, activitiesRes] = await Promise.all([
-      fetch(`https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedAccountId}?fields=id,account_id,name,currency,balance,spend_cap,amount_spent,is_prepay_account,funding_source_details&access_token=${accessToken}`)
-        .then(r => r.json())
+    // 2. Fetch live account activities (deposits, billing charges)
+    // 3. Fetch daily insights for itemized day-by-day ad spend charges
+    const [accountDetailsRes, activitiesRes, insightsRes] = await Promise.all([
+      fetch(
+        `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedAccountId}?fields=id,account_id,name,currency,balance,spend_cap,amount_spent,is_prepay_account,funding_source_details&access_token=${accessToken}`
+      )
+        .then((r) => r.json())
         .catch(() => null),
-      fetch(`https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedAccountId}/transactions?fields=id,time,charge_type,status,billing_reason,amount,payment_option,product_type,tracking_id,download_uri&limit=100&access_token=${accessToken}`)
-        .then(r => r.json())
+      fetch(
+        `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedAccountId}/activities?fields=event_time,event_type,extra_data,actor_name&limit=100&access_token=${accessToken}`
+      )
+        .then((r) => r.json())
         .catch(() => null),
-      fetch(`https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedAccountId}/activities?category=BILLING&fields=event_time,event_type,extra_data&limit=50&access_token=${accessToken}`)
-        .then(r => r.json())
+      fetch(
+        `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedAccountId}/insights?fields=date_start,date_stop,spend,impressions,clicks&time_increment=1&date_preset=maximum&limit=90&access_token=${accessToken}`
+      )
+        .then((r) => r.json())
         .catch(() => null),
     ]);
 
-    console.log('[META PAYMENTS TRANSACTIONS RAW]:', JSON.stringify(transactionsRes, null, 2));
-    if (activitiesRes && activitiesRes.data?.length > 0) {
-      console.log('[META PAYMENTS ACTIVITIES RAW]:', JSON.stringify(activitiesRes.data.slice(0, 5), null, 2));
-    }
-
     const currency = accountDetailsRes?.currency || state.currency || 'INR';
     const walletBalance = extractWalletBalance(accountDetailsRes);
-    const activePaymentMethod = accountDetailsRes?.funding_source_details?.display_string || 'Meta Prepaid / Card';
+    const activePaymentMethod =
+      accountDetailsRes?.is_prepay_account
+        ? 'Meta Prepaid Wallet (UPI / Cards)'
+        : (accountDetailsRes?.funding_source_details?.display_string || 'Meta Ad Account');
 
-    // Parse transactions
-    const rawTransactions = Array.isArray(transactionsRes?.data) ? transactionsRes.data : [];
-    
-    const parsedPayments = rawTransactions.map((tx: any) => {
-      // Amount can be an object { amount: string, currency: string, formatted_amount?: string } or string/number
-      let numericAmount = 0;
-      if (tx.amount) {
-        if (typeof tx.amount === 'object' && tx.amount.amount) {
-          numericAmount = parseFloat(tx.amount.amount);
-        } else if (typeof tx.amount === 'string' || typeof tx.amount === 'number') {
-          // If in cents/paise (like balance/spend_cap) vs standard units
-          const rawNum = typeof tx.amount === 'string' ? parseFloat(tx.amount) : tx.amount;
-          numericAmount = rawNum > 10000 ? rawNum / 100 : rawNum;
-        }
+    const parsedPayments: any[] = [];
+    const seenBillingDayKeys = new Set<string>();
+
+    // Process live account activities (funding events and billing charges)
+    const rawActivities = Array.isArray(activitiesRes?.data) ? activitiesRes.data : [];
+
+    for (const act of rawActivities) {
+      if (!act.event_time) continue;
+
+      let extra: any = {};
+      try {
+        extra = typeof act.extra_data === 'string' ? JSON.parse(act.extra_data) : act.extra_data || {};
+      } catch {
+        extra = {};
       }
 
-      // Timestamp (Meta returns Unix seconds or ISO string)
-      let timestamp = Date.now();
-      if (tx.time) {
-        timestamp = typeof tx.time === 'number' ? tx.time * 1000 : new Date(tx.time).getTime();
-        // If time was already in milliseconds:
-        if (tx.time > 1000000000000) {
-          timestamp = tx.time;
-        }
-      }
-
-      const txDate = new Date(timestamp);
-      const formattedDate = isNaN(txDate.getTime()) 
-        ? 'Recent' 
-        : txDate.toLocaleDateString('en-IN', {
+      const timestamp = new Date(act.event_time).getTime();
+      const dateObj = new Date(timestamp);
+      const formattedDate = isNaN(timestamp)
+        ? 'Recent'
+        : dateObj.toLocaleDateString('en-IN', {
             year: 'numeric',
             month: 'short',
             day: 'numeric',
             hour: '2-digit',
             minute: '2-digit',
           });
+      const dayKey = act.event_time.split('T')[0];
 
-      // Human-readable billing reason
-      let readableReason = 'Payment for Ads';
-      if (tx.billing_reason) {
-        const r = String(tx.billing_reason).toUpperCase();
-        if (r.includes('PREPAY') || r.includes('DEPOSIT')) readableReason = 'Prepaid Wallet Funds Added';
-        else if (r.includes('THRESHOLD')) readableReason = 'Billing Threshold Payment';
-        else if (r.includes('PERIODIC') || r.includes('MONTHLY')) readableReason = 'Monthly Billing Invoice';
-        else if (r.includes('MANUAL')) readableReason = 'Manual Top-up / Payment';
-        else readableReason = tx.billing_reason.replace(/_/g, ' ');
-      } else if (accountDetailsRes?.is_prepay_account) {
-        readableReason = 'Prepaid Wallet Top-up';
+      // A: Funding Event (Prepaid Top-up / Deposit)
+      if (
+        act.event_type === 'funding_event_successful' ||
+        act.event_type?.includes('funding') ||
+        (act.event_type?.includes('payment') && extra.amount > 0)
+      ) {
+        const rawAmount = typeof extra.amount === 'number' ? extra.amount : (typeof extra.provider_amount === 'number' ? extra.provider_amount : parseFloat(extra.amount || extra.provider_amount || '0'));
+        const amount = parseFloat((rawAmount / 100).toFixed(2));
+        const method = extra.network_id || 'UPI / NetBanking';
+
+        parsedPayments.push({
+          id: `dep_${timestamp}_${Math.random().toString(36).substring(7)}`,
+          transactionId: extra.transaction_id || `DEP-${act.event_time.replace(/[-:TZ]/g, '').slice(0, 14)}`,
+          trackingId: extra.transaction_id || `UPI-${timestamp}`,
+          timestamp,
+          date: formattedDate,
+          amount,
+          formattedAmount: `+${formatCurrency(amount, extra.currency || currency)}`,
+          currency: extra.currency || currency,
+          status: 'COMPLETED',
+          paymentMethod: `Prepaid Deposit (${method})`,
+          billingReason: 'Prepaid Wallet Funds Added',
+          chargeType: 'FUNDS_ADDED',
+          downloadUrl: `https://adsmanager.facebook.com/billing_hub/account?act=${cleanAccountId}`,
+        });
       }
+      // B: Ad Account Billing Charge (Spend deduction from wallet)
+      else if (
+        act.event_type === 'ad_account_billing_charge' ||
+        act.event_type?.includes('billing_charge')
+      ) {
+        const rawAmount = typeof extra.new_value === 'number' ? extra.new_value : (typeof extra.amount === 'number' ? extra.amount : parseFloat(extra.new_value || extra.amount || '0'));
+        const amount = parseFloat((rawAmount / 100).toFixed(2));
+        seenBillingDayKeys.add(dayKey);
 
-      // Status
-      let normalizedStatus: 'COMPLETED' | 'PENDING' | 'FAILED' = 'COMPLETED';
-      if (tx.status) {
-        const s = String(tx.status).toUpperCase();
-        if (s.includes('FAIL') || s.includes('DECLINED') || s.includes('ERROR')) normalizedStatus = 'FAILED';
-        else if (s.includes('PEND') || s.includes('PROCESS')) normalizedStatus = 'PENDING';
+        parsedPayments.push({
+          id: `chg_${extra.transaction_id || timestamp}`,
+          transactionId: extra.transaction_id || `CHG-${timestamp}`,
+          trackingId: extra.transaction_id || `TXN-${dayKey}`,
+          timestamp,
+          date: formattedDate,
+          amount,
+          formattedAmount: `-${formatCurrency(amount, extra.currency || currency)}`,
+          currency: extra.currency || currency,
+          status: 'COMPLETED',
+          paymentMethod: 'Prepaid Wallet Balance',
+          billingReason: 'Ad Spend Billing Deduction',
+          chargeType: 'SPEND_DEDUCTION',
+          downloadUrl: `https://adsmanager.facebook.com/billing_hub/account?act=${cleanAccountId}`,
+        });
       }
+    }
 
-      return {
-        id: tx.id || `tx_${timestamp}`,
-        transactionId: tx.id,
-        trackingId: tx.tracking_id || tx.id,
+    // Process daily ad spend deductions from insights for days not in activities
+    const rawInsights = Array.isArray(insightsRes?.data) ? insightsRes.data : [];
+    for (const item of rawInsights) {
+      const spend = parseFloat(item.spend || '0');
+      if (spend <= 0) continue;
+
+      const dayKey = item.date_start;
+      if (seenBillingDayKeys.has(dayKey)) continue;
+
+      const [year, month, day] = dayKey.split('-').map(Number);
+      const dayDate = new Date(year, month - 1, day, 23, 59, 0);
+      const timestamp = dayDate.getTime();
+      const formattedDate = dayDate.toLocaleDateString('en-IN', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      });
+
+      parsedPayments.push({
+        id: `spend_${dayKey}`,
+        transactionId: `SPEND-${dayKey.replace(/-/g, '')}`,
+        trackingId: `META-${dayKey}`,
         timestamp,
         date: formattedDate,
-        amount: numericAmount,
-        formattedAmount: formatCurrency(numericAmount, tx.amount?.currency || currency),
-        currency: tx.amount?.currency || currency,
-        status: normalizedStatus,
-        paymentMethod: tx.payment_option || activePaymentMethod,
-        billingReason: readableReason,
-        chargeType: tx.charge_type || 'PAYMENT',
-        downloadUrl: tx.download_uri || null,
-      };
-    });
-
-    // If transactions edge was empty but activities has billing events, synthesize payments
-    if (parsedPayments.length === 0 && Array.isArray(activitiesRes?.data)) {
-      activitiesRes.data.forEach((act: any) => {
-        if (act.event_type?.includes('BILLING') || act.event_type?.includes('PAYMENT')) {
-          const timestamp = act.event_time ? act.event_time * 1000 : Date.now();
-          const txDate = new Date(timestamp);
-          const amount = act.extra_data?.amount ? parseFloat(act.extra_data.amount) / 100 : 0;
-          
-          parsedPayments.push({
-            id: `act_${act.event_time}_${Math.random().toString(36).substring(7)}`,
-            transactionId: act.extra_data?.transaction_id || `TXN-${act.event_time}`,
-            trackingId: act.extra_data?.transaction_id || `REF-${act.event_time}`,
-            timestamp,
-            date: txDate.toLocaleDateString('en-IN', {
-              year: 'numeric',
-              month: 'short',
-              day: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
-            amount,
-            formattedAmount: formatCurrency(amount, currency),
-            currency,
-            status: 'COMPLETED',
-            paymentMethod: activePaymentMethod,
-            billingReason: 'Ad Account Payment',
-            chargeType: 'PAYMENT',
-            downloadUrl: null,
-          });
-        }
+        amount: spend,
+        formattedAmount: `-${formatCurrency(spend, currency)}`,
+        currency,
+        status: 'COMPLETED',
+        paymentMethod: 'Prepaid Wallet Balance',
+        billingReason: `Daily Ad Spend Deduction (${(parseInt(item.clicks, 10) || 0).toLocaleString()} clicks)`,
+        chargeType: 'SPEND_DEDUCTION',
+        downloadUrl: `https://adsmanager.facebook.com/billing_hub/account?act=${cleanAccountId}`,
       });
     }
 
-    // Sort newest first
-    parsedPayments.sort((a: any, b: any) => b.timestamp - a.timestamp);
+    // Sort newest transactions first
+    parsedPayments.sort((a, b) => b.timestamp - a.timestamp);
 
-    // Compute summary statistics
-    const completedPayments = parsedPayments.filter((p: any) => p.status === 'COMPLETED');
-    const totalPaid = completedPayments.reduce((sum: number, p: any) => sum + (p.amount || 0), 0);
-    const lastPayment = completedPayments[0] || null;
+    // Summary calculations
+    const deposits = parsedPayments.filter((p) => p.chargeType === 'FUNDS_ADDED');
+    const totalDeposits = deposits.reduce((sum, p) => sum + (p.amount || 0), 0);
+    const lastDeposit = deposits[0] || null;
+
+    const lifetimeAmountSpent = accountDetailsRes?.amount_spent
+      ? parseMetaAmount(accountDetailsRes.amount_spent)
+      : 0;
+
+    const spendCap = accountDetailsRes?.spend_cap ? parseMetaAmount(accountDetailsRes.spend_cap) : null;
 
     return NextResponse.json({
       connected: true,
@@ -173,18 +197,17 @@ export async function GET() {
       currency,
       walletBalance,
       summary: {
-        totalPaid: parseFloat(totalPaid.toFixed(2)),
+        totalPaid: parseFloat(totalDeposits.toFixed(2)),
         totalTransactions: parsedPayments.length,
-        successfulCount: completedPayments.length,
-        lastPaymentDate: lastPayment?.date || null,
-        lastPaymentAmount: lastPayment?.amount || null,
+        successfulCount: parsedPayments.filter((p) => p.status === 'COMPLETED').length,
+        lastPaymentDate: lastDeposit?.date || (parsedPayments[0]?.date ?? null),
+        lastPaymentAmount: lastDeposit?.amount || (parsedPayments[0]?.amount ?? null),
         activePaymentMethod,
         isPrepayAccount: accountDetailsRes?.is_prepay_account ?? true,
-        lifetimeAmountSpent: accountDetailsRes?.amount_spent ? parseMetaAmount(accountDetailsRes.amount_spent) : 0,
-        spendCap: accountDetailsRes?.spend_cap ? parseMetaAmount(accountDetailsRes.spend_cap) : null,
+        lifetimeAmountSpent,
+        spendCap,
       },
       payments: parsedPayments,
-      rawMetaError: transactionsRes?.error || null,
     });
   } catch (error: any) {
     return NextResponse.json(

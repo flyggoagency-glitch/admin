@@ -807,7 +807,7 @@ export default function DailyDiaryPage() {
                 <ComposedChart
                   data={chartData}
                   margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
-                  onClick={(state) => {
+                  onClick={(state: any) => {
                     if (state && state.activePayload && state.activePayload[0]) {
                       handleSelectDate(state.activePayload[0].payload.date);
                       window.scrollTo({ top: 120, behavior: 'smooth' });
@@ -895,7 +895,7 @@ export default function DailyDiaryPage() {
                 <AreaChart
                   data={chartData}
                   margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
-                  onClick={(state) => {
+                  onClick={(state: any) => {
                     if (state && state.activePayload && state.activePayload[0]) {
                       handleSelectDate(state.activePayload[0].payload.date);
                       window.scrollTo({ top: 120, behavior: 'smooth' });
@@ -934,7 +934,7 @@ export default function DailyDiaryPage() {
                 <BarChart
                   data={chartData}
                   margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
-                  onClick={(state) => {
+                  onClick={(state: any) => {
                     if (state && state.activePayload && state.activePayload[0]) {
                       handleSelectDate(state.activePayload[0].payload.date);
                       window.scrollTo({ top: 120, behavior: 'smooth' });
@@ -959,7 +959,7 @@ export default function DailyDiaryPage() {
                 <AreaChart
                   data={chartData}
                   margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
-                  onClick={(state) => {
+                  onClick={(state: any) => {
                     if (state && state.activePayload && state.activePayload[0]) {
                       handleSelectDate(state.activePayload[0].payload.date);
                       window.scrollTo({ top: 120, behavior: 'smooth' });

@@ -20,7 +20,11 @@ import {
   Copy, 
   Check,
   Building2,
-  FileText
+  FileText,
+  ArrowDownLeft,
+  ArrowUpRight as ArrowUpRightIcon,
+  Sparkles,
+  Info
 } from 'lucide-react';
 import { AdTabs } from '@/components/ads/AdTabs';
 import { 
@@ -29,7 +33,7 @@ import {
   MetaPaymentsResponse, 
   MetaPaymentItem 
 } from '@/lib/meta-client';
-import { formatCurrency, formatCompactNumber } from '@/lib/meta';
+import { formatCurrency } from '@/lib/meta';
 import { cn } from '@/lib/utils';
 
 export default function PaymentsPage() {
@@ -38,6 +42,7 @@ export default function PaymentsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'COMPLETED' | 'PENDING' | 'FAILED'>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'DEPOSITS' | 'CHARGES'>('ALL');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -86,27 +91,47 @@ export default function PaymentsPage() {
   const currency = data?.currency || 'INR';
   const summary = data?.summary;
   const walletBalance = data?.walletBalance ?? 0;
-  const accountId = data?.accountId?.replace('act_', '');
+  const rawAccountId = data?.accountId || '';
+  const cleanAccountId = rawAccountId.replace('act_', '');
 
-  // Filter payments by search query and status
-  const filteredPayments = (data?.payments || []).filter((item: MetaPaymentItem) => {
-    const matchesSearch = 
-      item.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (item.transactionId && item.transactionId.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (item.trackingId && item.trackingId.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      item.billingReason.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.paymentMethod.toLowerCase().includes(searchQuery.toLowerCase());
-    
-    const matchesStatus = statusFilter === 'ALL' || item.status === statusFilter;
-    return matchesSearch && matchesStatus;
+  // Count totals by category
+  const allPayments = data?.payments || [];
+  const depositPayments = allPayments.filter((p) => p.chargeType === 'FUNDS_ADDED');
+  const chargePayments = allPayments.filter((p) => p.chargeType === 'SPEND_DEDUCTION');
+
+  // Filter payments by search query, status, and category
+  const filteredPayments = allPayments.filter((item: MetaPaymentItem) => {
+    // Category filter
+    if (categoryFilter === 'DEPOSITS' && item.chargeType !== 'FUNDS_ADDED') return false;
+    if (categoryFilter === 'CHARGES' && item.chargeType !== 'SPEND_DEDUCTION') return false;
+
+    // Status filter
+    if (statusFilter !== 'ALL' && item.status !== statusFilter) return false;
+
+    // Search query
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      const matches = 
+        item.id.toLowerCase().includes(q) ||
+        (item.transactionId && item.transactionId.toLowerCase().includes(q)) ||
+        (item.trackingId && item.trackingId.toLowerCase().includes(q)) ||
+        item.billingReason.toLowerCase().includes(q) ||
+        item.paymentMethod.toLowerCase().includes(q) ||
+        item.date.toLowerCase().includes(q) ||
+        String(item.amount).includes(q);
+      if (!matches) return false;
+    }
+
+    return true;
   });
 
   const exportToCSV = () => {
-    if (!data?.payments || data.payments.length === 0) return;
-    const headers = ['Date', 'Transaction ID', 'Description', 'Payment Method', 'Amount', 'Currency', 'Status'];
+    if (filteredPayments.length === 0) return;
+    const headers = ['Date', 'Transaction ID', 'Type', 'Description', 'Payment Method', 'Amount', 'Currency', 'Status'];
     const rows = filteredPayments.map(p => [
       `"${p.date}"`,
       `"${p.transactionId || p.id}"`,
+      `"${p.chargeType === 'FUNDS_ADDED' ? 'Prepaid Deposit' : 'Ad Deduction'}"`,
       `"${p.billingReason}"`,
       `"${p.paymentMethod}"`,
       p.amount,
@@ -118,7 +143,7 @@ export default function PaymentsPage() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `meta_payment_history_${accountId || 'ad_account'}.csv`);
+    link.setAttribute('download', `meta_payment_history_${cleanAccountId || 'ad_account'}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -128,8 +153,8 @@ export default function PaymentsPage() {
     <div className="space-y-6 pb-12">
       {/* Top Header & Navigation Tabs */}
       <AdTabs 
-        title="Ad Management — Payment History"
-        description="Track and audit all payments, wallet top-ups, billing threshold charges, and transaction receipts from Meta."
+        title="Ad Management — Payment & Billing History"
+        description="Audit all wallet deposits, UPI top-ups, daily ad spend deductions, and transaction receipts from Meta."
         connected={data?.connected}
         accountName={data?.accountName}
         accountId={data?.accountId}
@@ -213,39 +238,65 @@ export default function PaymentsPage() {
           </div>
         </div>
 
-        {/* Card 2: Total Amount Spent / Logged */}
+        {/* Card 2: Total Wallet Deposits Added */}
+        <div className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              Total Funds Added (UPI)
+            </span>
+            <div className="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+              <ArrowDownLeft className="w-4 h-4" />
+            </div>
+          </div>
+          <div>
+            <p className="text-3xl font-black text-foreground font-mono">
+              {loading ? '...' : formatCurrency(summary?.totalPaid || 0, currency)}
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">
+              Total wallet deposits in billing cycle
+            </p>
+          </div>
+          <div className="pt-2 border-t border-border flex items-center justify-between text-xs">
+            <span className="text-muted-foreground">Top-up Count</span>
+            <span className="font-semibold text-foreground font-mono">
+              {depositPayments.length} deposits
+            </span>
+          </div>
+        </div>
+
+        {/* Card 3: Lifetime Ad Spend */}
         <div className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
               Lifetime Ad Spend
             </span>
-            <div className="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+            <div className="w-7 h-7 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
               <Receipt className="w-4 h-4" />
             </div>
           </div>
           <div>
             <p className="text-3xl font-black text-foreground font-mono">
-              {loading ? '...' : formatCurrency(summary?.lifetimeAmountSpent || summary?.totalPaid || 0, currency)}
+              {loading ? '...' : formatCurrency(summary?.lifetimeAmountSpent || 0, currency)}
             </p>
             <p className="text-xs text-muted-foreground mt-1">
-              Total expenditure across campaigns
+              Total expenditure across all campaigns
             </p>
           </div>
           <div className="pt-2 border-t border-border flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Successful Payments</span>
-            <span className="font-semibold text-foreground font-mono">
-              {summary?.successfulCount ?? 0} transactions
+            <span className="text-muted-foreground">Verified Spend Cap</span>
+            <span className="font-mono font-semibold text-foreground">
+              {summary?.spendCap ? formatCurrency(summary.spendCap, currency) : 'No Cap'}
             </span>
           </div>
         </div>
 
-        {/* Card 3: Payment Method Details */}
+        {/* Card 4: Funding Method */}
         <div className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
               Funding Source
             </span>
-            <div className="w-7 h-7 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+            <div className="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
               <CreditCard className="w-4 h-4" />
             </div>
           </div>
@@ -254,40 +305,14 @@ export default function PaymentsPage() {
               {loading ? '...' : (summary?.activePaymentMethod || 'Meta Prepaid / Card')}
             </p>
             <p className="text-xs text-muted-foreground mt-1">
-              Active billing method configured in Meta
+              Active payment method configured in Meta
             </p>
           </div>
           <div className="pt-2 border-t border-border flex items-center justify-between text-xs">
             <span className="text-muted-foreground">Status</span>
             <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
               <ShieldCheck className="w-3.5 h-3.5" />
-              Verified
-            </span>
-          </div>
-        </div>
-
-        {/* Card 4: Account Spend Cap */}
-        <div className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Account Spend Cap
-            </span>
-            <div className="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-          </div>
-          <div>
-            <p className="text-3xl font-black text-foreground font-mono">
-              {loading ? '...' : (summary?.spendCap ? formatCurrency(summary.spendCap, currency) : 'No Cap')}
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">
-              Maximum spend limit set in Meta
-            </p>
-          </div>
-          <div className="pt-2 border-t border-border flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Headroom</span>
-            <span className="font-mono font-semibold text-foreground">
-              {formatCurrency(walletBalance, currency)}
+              Verified &amp; Active
             </span>
           </div>
         </div>
@@ -300,15 +325,15 @@ export default function PaymentsPage() {
             <Building2 className="w-5 h-5" />
           </div>
           <div>
-            <h4 className="text-sm font-bold text-foreground">Meta Ads Manager Billing Hub</h4>
+            <h4 className="text-sm font-bold text-foreground">Official Meta Ads Manager Billing Hub</h4>
             <p className="text-xs text-muted-foreground">
-              Add prepaid funds, download official GST / VAT tax invoices, or update your UPI, Paytm, or Credit Card.
+              Need tax invoices? Download official Meta GST / VAT invoices, view monthly payment statements, or top up your UPI wallet directly in Meta.
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
           <a
-            href={accountId ? `https://adsmanager.facebook.com/billing_hub/account?act=${accountId}` : 'https://adsmanager.facebook.com/billing_hub'}
+            href={cleanAccountId ? `https://adsmanager.facebook.com/billing_hub/account?act=${cleanAccountId}` : 'https://adsmanager.facebook.com/billing_hub'}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-sm"
@@ -328,12 +353,53 @@ export default function PaymentsPage() {
               <Receipt className="w-4 h-4 text-primary" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-foreground">All Payment Transactions</h3>
-              <p className="text-xs text-muted-foreground">List of all billing events, deposits, and payment charges recorded by Meta</p>
+              <h3 className="text-base font-bold text-foreground">Payment &amp; Billing Activity Log</h3>
+              <p className="text-xs text-muted-foreground">
+                Itemized log of UPI deposits, wallet top-ups, and daily ad spend charges ({filteredPayments.length} records)
+              </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {/* Category Filter Tabs */}
+            <div className="flex items-center p-1 rounded-xl bg-secondary border border-border text-xs">
+              <button
+                onClick={() => setCategoryFilter('ALL')}
+                className={cn(
+                  "px-2.5 py-1 rounded-lg transition-all font-medium text-[11px]",
+                  categoryFilter === 'ALL'
+                    ? "bg-background text-foreground font-bold shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                All ({allPayments.length})
+              </button>
+              <button
+                onClick={() => setCategoryFilter('DEPOSITS')}
+                className={cn(
+                  "px-2.5 py-1 rounded-lg transition-all font-medium text-[11px] flex items-center gap-1",
+                  categoryFilter === 'DEPOSITS'
+                    ? "bg-background text-emerald-600 dark:text-emerald-400 font-bold shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <ArrowDownLeft className="w-3 h-3 text-emerald-500" />
+                Deposits ({depositPayments.length})
+              </button>
+              <button
+                onClick={() => setCategoryFilter('CHARGES')}
+                className={cn(
+                  "px-2.5 py-1 rounded-lg transition-all font-medium text-[11px] flex items-center gap-1",
+                  categoryFilter === 'CHARGES'
+                    ? "bg-background text-foreground font-bold shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Receipt className="w-3 h-3" />
+                Ad Spend ({chargePayments.length})
+              </button>
+            </div>
+
             {/* Status Filter */}
             <div className="flex items-center p-1 rounded-xl bg-secondary border border-border text-xs">
               {(['ALL', 'COMPLETED', 'PENDING', 'FAILED'] as const).map((status) => (
@@ -357,10 +423,10 @@ export default function PaymentsPage() {
               <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Search transaction, ID..."
+                placeholder="Search txn ID, date..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="bg-background border border-border rounded-xl pl-8 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring font-mono w-48 sm:w-56"
+                className="bg-background border border-border rounded-xl pl-8 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring font-mono w-44 sm:w-48"
               />
             </div>
 
@@ -381,7 +447,7 @@ export default function PaymentsPage() {
         {loading ? (
           <div className="py-12 text-center text-xs text-muted-foreground space-y-2">
             <RefreshCw className="w-6 h-6 animate-spin text-primary mx-auto" />
-            <p>Fetching payment transactions from Meta Marketing API...</p>
+            <p>Fetching payment transactions and live wallet records from Meta...</p>
           </div>
         ) : filteredPayments.length > 0 ? (
           <div className="overflow-x-auto">
@@ -389,16 +455,19 @@ export default function PaymentsPage() {
               <thead className="bg-secondary/40 text-muted-foreground uppercase text-[10px] tracking-wider border-b border-border">
                 <tr>
                   <th className="py-3 px-4">Date &amp; Time</th>
+                  <th className="py-3 px-4">Type</th>
                   <th className="py-3 px-4">Transaction Reference</th>
                   <th className="py-3 px-4">Description</th>
                   <th className="py-3 px-4">Payment Method</th>
                   <th className="py-3 px-4">Amount</th>
                   <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Receipt / Action</th>
+                  <th className="py-3 px-4 text-right">Meta Hub Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border font-mono text-muted-foreground">
                 {filteredPayments.map((payment: MetaPaymentItem) => {
+                  const isDeposit = payment.chargeType === 'FUNDS_ADDED';
+
                   return (
                     <tr key={payment.id} className="hover:bg-secondary/20 transition-colors">
                       {/* Date */}
@@ -409,10 +478,25 @@ export default function PaymentsPage() {
                         </div>
                       </td>
 
+                      {/* Type Badge */}
+                      <td className="py-3.5 px-4 font-sans whitespace-nowrap">
+                        {isDeposit ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                            <ArrowDownLeft className="w-3 h-3" />
+                            Prepaid Deposit
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-secondary text-muted-foreground border border-border">
+                            <Receipt className="w-3 h-3" />
+                            Ad Deduction
+                          </span>
+                        )}
+                      </td>
+
                       {/* Transaction ID */}
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-foreground font-semibold">
+                          <span className="font-mono text-foreground font-semibold text-xs">
                             {payment.transactionId || payment.trackingId || payment.id}
                           </span>
                           <button
@@ -435,27 +519,36 @@ export default function PaymentsPage() {
                           {payment.billingReason}
                         </span>
                         <span className="text-[10px] text-muted-foreground">
-                          {payment.chargeType}
+                          {isDeposit ? 'Added to wallet' : 'Ad delivery charge'}
                         </span>
                       </td>
 
                       {/* Payment Method */}
                       <td className="py-3.5 px-4 font-sans">
                         <span className="inline-flex items-center gap-1.5 text-foreground font-medium">
-                          <CreditCard className="w-3.5 h-3.5 text-muted-foreground" />
+                          {isDeposit ? (
+                            <Wallet className="w-3.5 h-3.5 text-emerald-500" />
+                          ) : (
+                            <CreditCard className="w-3.5 h-3.5 text-muted-foreground" />
+                          )}
                           {payment.paymentMethod}
                         </span>
                       </td>
 
                       {/* Amount */}
-                      <td className="py-3.5 px-4">
-                        <span className="text-sm font-bold text-foreground font-mono">
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <span className={cn(
+                          "text-sm font-bold font-mono",
+                          isDeposit 
+                            ? "text-emerald-600 dark:text-emerald-400" 
+                            : "text-foreground"
+                        )}>
                           {payment.formattedAmount}
                         </span>
                       </td>
 
                       {/* Status */}
-                      <td className="py-3.5 px-4 font-sans">
+                      <td className="py-3.5 px-4 font-sans whitespace-nowrap">
                         {payment.status === 'COMPLETED' ? (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                             <CheckCircle2 className="w-3 h-3 text-emerald-500" />
@@ -476,27 +569,17 @@ export default function PaymentsPage() {
 
                       {/* Receipt Download / Meta Link */}
                       <td className="py-3.5 px-4 text-right font-sans whitespace-nowrap">
-                        {payment.downloadUrl ? (
-                          <a
-                            href={payment.downloadUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-xs"
-                          >
-                            <FileText className="w-3 h-3" />
-                            PDF Invoice
-                          </a>
-                        ) : (
-                          <a
-                            href={accountId ? `https://adsmanager.facebook.com/billing_hub/account?act=${accountId}` : 'https://adsmanager.facebook.com/billing_hub'}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-secondary text-foreground hover:bg-secondary/80 border border-border transition-colors"
-                          >
-                            <span>Meta Invoice</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        )}
+                        <a
+                          href={payment.downloadUrl || (cleanAccountId ? `https://adsmanager.facebook.com/billing_hub/account?act=${cleanAccountId}` : 'https://adsmanager.facebook.com/billing_hub')}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-secondary text-foreground hover:bg-secondary/80 border border-border transition-colors shadow-xs"
+                          title="View official invoice on Meta"
+                        >
+                          <FileText className="w-3 h-3 text-primary" />
+                          <span>Meta Hub</span>
+                          <ExternalLink className="w-3 h-3 text-muted-foreground" />
+                        </a>
                       </td>
                     </tr>
                   );
@@ -511,30 +594,32 @@ export default function PaymentsPage() {
             </div>
             <div className="space-y-1">
               <h4 className="text-sm font-bold text-foreground">
-                {searchQuery ? 'No transactions match your search' : 'No individual transaction receipts found'}
+                {searchQuery || categoryFilter !== 'ALL' || statusFilter !== 'ALL'
+                  ? 'No transactions match your active filters' 
+                  : 'No payment transactions recorded yet'}
               </h4>
               <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                {searchQuery
-                  ? 'Try clearing your search query or changing your status filter.'
-                  : `All ad payments for account ${accountId || ''} are managed directly through Meta Billing Hub. Your verified lifetime campaign spend is ${formatCurrency(summary?.lifetimeAmountSpent || 0, currency)} with an available wallet balance of ${formatCurrency(walletBalance, currency)}.`}
+                {searchQuery || categoryFilter !== 'ALL' || statusFilter !== 'ALL'
+                  ? 'Try clearing your search query or switching filters to see all recorded transactions.'
+                  : `All ad payments for account ${cleanAccountId || ''} are recorded directly from Meta Billing Hub.`}
               </p>
             </div>
             <div className="pt-2 flex items-center justify-center gap-3">
-              {searchQuery && (
+              {(searchQuery || categoryFilter !== 'ALL' || statusFilter !== 'ALL') && (
                 <button
-                  onClick={() => { setSearchQuery(''); setStatusFilter('ALL'); }}
+                  onClick={() => { setSearchQuery(''); setStatusFilter('ALL'); setCategoryFilter('ALL'); }}
                   className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-secondary text-foreground hover:bg-secondary/80 border border-border"
                 >
                   Clear Filters
                 </button>
               )}
               <a
-                href={accountId ? `https://adsmanager.facebook.com/billing_hub/account?act=${accountId}` : 'https://adsmanager.facebook.com/billing_hub'}
+                href={cleanAccountId ? `https://adsmanager.facebook.com/billing_hub/account?act=${cleanAccountId}` : 'https://adsmanager.facebook.com/billing_hub'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-sm"
               >
-                <span>View Invoices on Meta</span>
+                <span>Open Meta Billing Hub</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
               </a>
             </div>

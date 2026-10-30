@@ -188,16 +188,16 @@ export default function AdSettingsPage() {
     }
   };
 
-  const formatLastSync = (isoString?: string) => {
-    if (!isoString) return 'Never synced';
-    const date = new Date(isoString);
+  const formatLastSync = (timestamp?: string | number | null) => {
+    if (!timestamp) return 'Never synced';
+    const date = new Date(timestamp);
     return isNaN(date.getTime()) ? 'Never' : date.toLocaleString('en-IN', {
       dateStyle: 'medium',
       timeStyle: 'short',
     });
   };
 
-  const activeAccount = status?.accounts?.find(a => a.id === status.activeAccountId);
+  const activeAccount = status?.selectedAccount || status?.adAccounts?.find((a: any) => a.id === status.selectedAccountId);
 
   return (
     <div className="space-y-6 pb-12">
@@ -508,7 +508,7 @@ export default function AdSettingsPage() {
                   </div>
                   <div>
                     <span className="text-muted-foreground">Total Accounts</span>
-                    <p className="font-semibold text-foreground mt-0.5">{status?.accounts?.length || 1} Available</p>
+                    <p className="font-semibold text-foreground mt-0.5">{status?.adAccounts?.length || 1} Available</p>
                   </div>
                 </div>
               </div>
@@ -667,12 +667,12 @@ export default function AdSettingsPage() {
             <div className="space-y-3 text-xs">
               <div className="p-3 bg-secondary/30 rounded-xl border border-border flex items-center justify-between">
                 <span className="text-muted-foreground">Last Synced</span>
-                <span className="font-semibold text-foreground">{formatLastSync(status?.lastSynced)}</span>
+                <span className="font-semibold text-foreground">{formatLastSync(status?.lastSyncAt)}</span>
               </div>
 
               <div className="p-3 bg-secondary/30 rounded-xl border border-border flex items-center justify-between">
                 <span className="text-muted-foreground">Synced Campaigns</span>
-                <span className="font-bold text-emerald-600 dark:text-emerald-400">{status?.campaignsCount ?? 0}</span>
+                <span className="font-bold text-emerald-600 dark:text-emerald-400">{(status as any)?.campaignsCount ?? (status?.connected ? 'Synced' : 0)}</span>
               </div>
 
               <div className="p-3 bg-secondary/30 rounded-xl border border-border flex items-center justify-between">
