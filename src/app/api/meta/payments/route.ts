@@ -35,20 +35,37 @@ export async function GET() {
     const cleanAccountId = accountId.replace('act_', '');
     const accessToken = state.accessToken;
 
+    // Fetch all account activities covering at least 90 days with pagination
+    // to guarantee all deposits and billing events for the current month and preceding cycles are captured
+    const ninetyDaysAgo = Math.floor((Date.now() - 90 * 86400 * 1000) / 1000);
+    const fetchActivitiesPromise = (async () => {
+      const all: any[] = [];
+      let nextUrl: string | null = `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedAccountId}/activities?since=${ninetyDaysAgo}&fields=event_time,event_type,extra_data,actor_name&limit=100&access_token=${accessToken}`;
+      let pages = 0;
+      while (nextUrl && pages < 5) {
+        pages++;
+        try {
+          const res: any = await fetch(nextUrl).then((r) => r.json());
+          if (!res || !Array.isArray(res.data) || res.data.length === 0) break;
+          all.push(...res.data);
+          nextUrl = res.paging?.next || null;
+        } catch {
+          break;
+        }
+      }
+      return all;
+    })();
+
     // 1. Fetch live ad account details (wallet, funding sources, spend)
-    // 2. Fetch live account activities (deposits, billing charges)
+    // 2. Fetch live account activities (paginated to include all current-month top-ups)
     // 3. Fetch daily insights for itemized day-by-day ad spend charges
-    const [accountDetailsRes, activitiesRes, insightsRes] = await Promise.all([
+    const [accountDetailsRes, rawActivities, insightsRes] = await Promise.all([
       fetch(
         `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedAccountId}?fields=id,account_id,name,currency,balance,spend_cap,amount_spent,is_prepay_account,funding_source_details&access_token=${accessToken}`
       )
         .then((r) => r.json())
         .catch(() => null),
-      fetch(
-        `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedAccountId}/activities?fields=event_time,event_type,extra_data,actor_name&limit=100&access_token=${accessToken}`
-      )
-        .then((r) => r.json())
-        .catch(() => null),
+      fetchActivitiesPromise,
       fetch(
         `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${formattedAccountId}/insights?fields=date_start,date_stop,spend,impressions,clicks&time_increment=1&date_preset=maximum&limit=90&access_token=${accessToken}`
       )
@@ -67,8 +84,6 @@ export async function GET() {
     const seenBillingDayKeys = new Set<string>();
 
     // Process live account activities (funding events and billing charges)
-    const rawActivities = Array.isArray(activitiesRes?.data) ? activitiesRes.data : [];
-
     for (const act of rawActivities) {
       if (!act.event_time) continue;
 
@@ -92,13 +107,18 @@ export async function GET() {
           });
       const dayKey = act.event_time.split('T')[0];
 
-      // A: Funding Event (Prepaid Top-up / Deposit)
+      // A: Funding Event (Prepaid Top-up / Deposit via UPI or Card)
       if (
         act.event_type === 'funding_event_successful' ||
         act.event_type?.includes('funding') ||
         (act.event_type?.includes('payment') && extra.amount > 0)
       ) {
-        const rawAmount = typeof extra.amount === 'number' ? extra.amount : (typeof extra.provider_amount === 'number' ? extra.provider_amount : parseFloat(extra.amount || extra.provider_amount || '0'));
+        const rawAmount =
+          typeof extra.amount === 'number'
+            ? extra.amount
+            : typeof extra.provider_amount === 'number'
+            ? extra.provider_amount
+            : parseFloat(extra.amount || extra.provider_amount || '0');
         const amount = parseFloat((rawAmount / 100).toFixed(2));
         const method = extra.network_id || 'UPI / NetBanking';
 
@@ -123,7 +143,12 @@ export async function GET() {
         act.event_type === 'ad_account_billing_charge' ||
         act.event_type?.includes('billing_charge')
       ) {
-        const rawAmount = typeof extra.new_value === 'number' ? extra.new_value : (typeof extra.amount === 'number' ? extra.amount : parseFloat(extra.new_value || extra.amount || '0'));
+        const rawAmount =
+          typeof extra.new_value === 'number'
+            ? extra.new_value
+            : typeof extra.amount === 'number'
+            ? extra.amount
+            : parseFloat(extra.new_value || extra.amount || '0');
         const amount = parseFloat((rawAmount / 100).toFixed(2));
         seenBillingDayKeys.add(dayKey);
 
@@ -204,9 +229,21 @@ export async function GET() {
     const presentMonthFundsAdded = presentMonthDeposits.reduce((sum, p) => sum + (p.amount || 0), 0);
     const presentMonthDepositCount = presentMonthDeposits.length;
 
+    // Calculate present month ad spend
+    const presentMonthInsights = rawInsights.filter((item: any) => {
+      if (!item.date_start) return false;
+      const [y, m] = item.date_start.split('-').map(Number);
+      return y === currentYear && m === currentMonth + 1;
+    });
+    const presentMonthSpendFromInsights = presentMonthInsights.reduce(
+      (sum: number, item: any) => sum + parseFloat(item.spend || '0'),
+      0
+    );
+
     const deductions = parsedPayments.filter((p) => p.chargeType === 'SPEND_DEDUCTION');
     const presentMonthDeductions = deductions.filter((p) => p.isCurrentMonth);
-    const presentMonthSpend = presentMonthDeductions.reduce((sum, p) => sum + (p.amount || 0), 0);
+    const presentMonthDeductionsTotal = presentMonthDeductions.reduce((sum, p) => sum + (p.amount || 0), 0);
+    const presentMonthSpend = Math.max(presentMonthSpendFromInsights, presentMonthDeductionsTotal);
 
     const lifetimeAmountSpent = accountDetailsRes?.amount_spent
       ? parseMetaAmount(accountDetailsRes.amount_spent)
