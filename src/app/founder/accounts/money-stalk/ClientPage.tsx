@@ -28,8 +28,10 @@ export default function MoneyStalkPage() {
                 const data = docSnap.data();
                 const total = Number(data.totalAmount) || 0;
                 const advance = Number(data.advanceAmount) || 0;
-                if (data.status !== 'Completed') {
-                    pp.push({ id: docSnap.id, ...data, pendingAmount: total - advance });
+                const pendingAmount = Math.max(0, total - advance);
+                // Keep showing until full payment is received, even if project work is completed
+                if (pendingAmount > 0) {
+                    pp.push({ id: docSnap.id, ...data, pendingAmount });
                 }
             });
             // Sort by pending amount descending
@@ -86,7 +88,7 @@ export default function MoneyStalkPage() {
             await updateDoc(doc(db, 'projects', editingProject.id), {
                 totalAmount: Number(editTotal),
                 advanceAmount: Number(editAdvance),
-                status: Number(editAdvance) >= Number(editTotal) ? 'Completed' : editingProject.status
+                paymentStatus: Number(editAdvance) >= Number(editTotal) ? 'Paid' : 'Partial'
             });
 
             // Find and update the Project Assigned ledger entry

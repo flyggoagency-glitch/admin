@@ -14,6 +14,9 @@ interface Project {
   assignee: string;
   status: string;
   progress?: number;
+  totalAmount?: number;
+  advanceAmount?: number;
+  paymentStatus?: string;
 }
 
 interface TeamMember {
@@ -29,6 +32,7 @@ export default function ProjectAssignmentsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [loading, setLoading] = useState(true);
+  const [filterTab, setFilterTab] = useState<'active' | 'pending_payment' | 'all'>('active');
   
   // Modal state
   const [showModal, setShowModal] = useState(false);
@@ -51,10 +55,7 @@ export default function ProjectAssignmentsPage() {
       const querySnapshot = await getDocs(q);
       const fetched: Project[] = [];
       querySnapshot.forEach((doc) => {
-        const data = doc.data();
-        if (data.status !== 'Completed') {
-          fetched.push({ id: doc.id, ...data } as Project);
-        }
+        fetched.push({ id: doc.id, ...doc.data() } as Project);
       });
       setProjects(fetched);
     } catch (error) {
@@ -179,9 +180,24 @@ export default function ProjectAssignmentsPage() {
     }
   };
 
+  const filteredProjects = projects.filter(p => {
+    const total = Number(p.totalAmount) || 0;
+    const advance = Number(p.advanceAmount) || 0;
+    const hasPendingBalance = total > advance;
+
+    if (filterTab === 'active') {
+      // Show active projects OR projects where work is completed but payment is still pending!
+      return p.status !== 'Completed' || hasPendingBalance;
+    }
+    if (filterTab === 'pending_payment') {
+      return hasPendingBalance;
+    }
+    return true; // all
+  });
+
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-end">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground mb-1">
             Project Assignments
@@ -192,22 +208,46 @@ export default function ProjectAssignmentsPage() {
         </div>
         <button 
           onClick={() => setShowModal(true)}
-          className="bg-foreground text-background hover:opacity-90 px-4 py-2 rounded-lg text-sm font-bold transition-all shadow-sm flex items-center gap-2"
+          className="bg-foreground text-background hover:opacity-90 px-4 py-2 rounded-lg text-sm font-bold transition-all shadow-sm flex items-center gap-2 whitespace-nowrap"
         >
           <Plus className="w-4 h-4" /> New Assignment
+        </button>
+      </div>
+
+      <div className="flex flex-wrap gap-2 items-center">
+        <button
+          onClick={() => setFilterTab('active')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${filterTab === 'active' ? 'bg-foreground text-background shadow-sm' : 'bg-secondary text-muted-foreground hover:text-foreground'}`}
+        >
+          Active & Pending Dues
+        </button>
+        <button
+          onClick={() => setFilterTab('pending_payment')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${filterTab === 'pending_payment' ? 'bg-foreground text-background shadow-sm' : 'bg-secondary text-muted-foreground hover:text-foreground'}`}
+        >
+          Payment Dues Only
+        </button>
+        <button
+          onClick={() => setFilterTab('all')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${filterTab === 'all' ? 'bg-foreground text-background shadow-sm' : 'bg-secondary text-muted-foreground hover:text-foreground'}`}
+        >
+          All ({projects.length})
         </button>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {loading ? (
           <div className="col-span-3 py-12 text-center text-muted-foreground">Loading assignments...</div>
-        ) : projects.length === 0 ? (
-          <div className="col-span-3 py-12 text-center text-muted-foreground border border-dashed border-border rounded-xl">No projects assigned yet.</div>
+        ) : filteredProjects.length === 0 ? (
+          <div className="col-span-3 py-12 text-center text-muted-foreground border border-dashed border-border rounded-xl">No projects found for this filter.</div>
         ) : (
-          projects.map((project) => {
+          filteredProjects.map((project) => {
             const assignedMember = teamMembers.find(m => m.email === project.assignee);
             const isSelf = project.assignee === auth.currentUser?.email || project.assignee === "self";
             const displayName = isSelf ? "Self (Founder)" : (assignedMember ? assignedMember.name : project.assignee);
+            const total = Number(project.totalAmount) || 0;
+            const advance = Number(project.advanceAmount) || 0;
+            const pendingAmount = Math.max(0, total - advance);
 
             return (
               <div key={project.id} className="bg-card border border-border p-5 rounded-xl shadow-sm flex flex-col justify-between hover:border-foreground/30 transition-colors group">
@@ -216,10 +256,32 @@ export default function ProjectAssignmentsPage() {
                     <div className="p-2 bg-secondary rounded-lg">
                       <Briefcase className="w-5 h-5 text-foreground" />
                     </div>
-                    <span className="px-2 py-1 bg-secondary text-xs font-bold rounded-md uppercase tracking-wider">{project.status}</span>
+                    {project.status === 'Completed' && pendingAmount > 0 ? (
+                      <span className="px-2 py-1 bg-amber-500/15 text-amber-600 text-xs font-bold rounded-md uppercase tracking-wider">
+                        Work Done • Due ₹{pendingAmount.toLocaleString('en-IN')}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-1 bg-secondary text-xs font-bold rounded-md uppercase tracking-wider">{project.status}</span>
+                    )}
                   </div>
                   <h3 className="font-bold text-lg mb-1">{project.name}</h3>
-                  <p className="text-sm text-muted-foreground mb-4">Assigned to: <span className="text-foreground font-medium">{displayName}</span></p>
+                  <p className="text-sm text-muted-foreground mb-3">Assigned to: <span className="text-foreground font-medium">{displayName}</span></p>
+                  
+                  {total > 0 && (
+                    <div className="flex justify-between items-center text-xs py-1.5 px-2.5 rounded-lg bg-secondary/50 mb-3">
+                      <span className="text-muted-foreground">Total: <strong className="text-foreground font-semibold">₹{total.toLocaleString('en-IN')}</strong></span>
+                      {pendingAmount > 0 ? (
+                        <span className="text-amber-600 font-bold">
+                          Due: ₹{pendingAmount.toLocaleString('en-IN')}
+                        </span>
+                      ) : (
+                        <span className="text-emerald-600 font-bold">
+                          Fully Paid
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   <div className="mb-4">
                     <div className="flex justify-between items-center text-xs text-muted-foreground mb-1 font-semibold">
                       <span>Progress</span>

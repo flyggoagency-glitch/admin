@@ -32,6 +32,14 @@ export default function AccountsGeneralPage() {
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
 
+  const getTodayDateStr = () => {
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
   // Modal State
   const [showModal, setShowModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -39,22 +47,37 @@ export default function AccountsGeneralPage() {
   const [customName, setCustomName] = useState('');
   const [entryType, setEntryType] = useState('credit');
   const [entryAmount, setEntryAmount] = useState('');
-  const [pendingProjects, setPendingProjects] = useState<{id: string, name: string, pending: number, total: number, advance: number}[]>([]);
+  const [entryDate, setEntryDate] = useState<string>(getTodayDateStr());
+  const [pendingProjects, setPendingProjects] = useState<{id: string, name: string, pending: number, total: number, advance: number, status?: string}[]>([]);
+  const [allProjects, setAllProjects] = useState<{id: string, name: string, pending: number, total: number, advance: number, status?: string}[]>([]);
 
   const fetchPendingProjects = async () => {
     try {
       const q = query(collection(db, 'projects'));
       const querySnapshot = await getDocs(q);
-      const fetched: {id: string, name: string, pending: number, total: number, advance: number}[] = [];
+      const pending: {id: string, name: string, pending: number, total: number, advance: number, status?: string}[] = [];
+      const all: {id: string, name: string, pending: number, total: number, advance: number, status?: string}[] = [];
       querySnapshot.forEach((docSnap) => {
         const data = docSnap.data();
         const advance = Number(data.advanceAmount) || 0;
         const total = Number(data.totalAmount) || 0;
-        if (data.status !== 'Completed' && total > advance) {
-           fetched.push({ id: docSnap.id, name: data.name, pending: total - advance, total, advance });
+        const restAmount = Math.max(0, total - advance);
+        const item = { 
+          id: docSnap.id, 
+          name: data.name || 'Untitled Project', 
+          pending: restAmount, 
+          total, 
+          advance, 
+          status: data.status || 'Active' 
+        };
+        all.push(item);
+        // Remain in pending until full payment is completed (even if project work is marked completed)
+        if (restAmount > 0) {
+           pending.push(item);
         }
       });
-      setPendingProjects(fetched);
+      setPendingProjects(pending);
+      setAllProjects(all);
     } catch (error) {
       console.error("Error fetching projects", error);
     }
@@ -154,7 +177,7 @@ export default function AccountsGeneralPage() {
           finalName = customName;
        } else {
           // entryName here holds the actual project ID chosen from the dropdown
-          projData = pendingProjects.find(p => p.id === entryName);
+          projData = allProjects.find(p => p.id === entryName) || pendingProjects.find(p => p.id === entryName);
           if (projData) {
              finalName = `${projData.name} Payment`;
              isProjectPayment = true;
@@ -164,12 +187,28 @@ export default function AccountsGeneralPage() {
           }
        }
     } else {
-       finalName = entryName === 'Other' ? customName : entryName;
+       if (entryName === 'Other') {
+          finalName = customName;
+       } else if (entryName.startsWith('proj_exp_')) {
+          const pId = entryName.replace('proj_exp_', '');
+          projData = allProjects.find(p => p.id === pId) || pendingProjects.find(p => p.id === pId);
+          finalName = projData ? `${projData.name} Expense` : entryName;
+       } else {
+          finalName = entryName;
+       }
     }
     
     if (!finalName) {
       setIsSubmitting(false);
       return;
+    }
+
+    let createdAt = Date.now();
+    if (entryDate) {
+      const [y, m, d] = entryDate.split('-').map(Number);
+      const now = new Date();
+      const customDate = new Date(y, m - 1, d, now.getHours(), now.getMinutes(), now.getSeconds());
+      createdAt = customDate.getTime();
     }
     
     try {
@@ -177,16 +216,17 @@ export default function AccountsGeneralPage() {
         name: finalName,
         type: entryType,
         amount: Number(entryAmount),
-        createdAt: Date.now()
+        createdAt: createdAt
       });
 
-      // Automatically complete project if fully paid
+      // Update project advance without completing the developer work status
       if (isProjectPayment && projData) {
          const newAdvance = Number(projData.advance) + Number(entryAmount);
          const updates: any = { advanceAmount: newAdvance };
          if (newAdvance >= Number(projData.total)) {
-            updates.status = 'Completed';
-            updates.completedAt = Date.now();
+            updates.paymentStatus = 'Paid';
+         } else {
+            updates.paymentStatus = 'Partial';
          }
          await updateDoc(doc(db, 'projects', projId), updates);
       }
@@ -195,6 +235,7 @@ export default function AccountsGeneralPage() {
       setEntryName('');
       setCustomName('');
       setEntryAmount('');
+      setEntryDate(getTodayDateStr());
       setEntryType('credit');
       
       fetchLedger(auth.currentUser);
@@ -269,6 +310,16 @@ export default function AccountsGeneralPage() {
   const monthDebit = displayedTransactions.reduce((acc, t) => acc + t.debit, 0);
   const netBalance = monthCredit - monthDebit;
   const outstandingBalance = pendingProjects.reduce((acc, p) => acc + p.pending, 0);
+
+  const currentRunningBalance = useMemo(() => {
+    return transactions.reduce((acc, t) => acc + t.credit - t.debit, 0);
+  }, [transactions]);
+
+  const selectedProjectData = useMemo(() => {
+    if (!entryName || entryName === 'Other') return null;
+    const cleanId = entryName.replace('proj_exp_', '');
+    return allProjects.find(p => p.id === cleanId) || pendingProjects.find(p => p.id === cleanId) || null;
+  }, [entryName, allProjects, pendingProjects]);
 
   const handleExportPDF = () => {
     const doc = new jsPDF();
@@ -349,7 +400,7 @@ export default function AccountsGeneralPage() {
             >
           <Plus className="w-4 h-4" /> Add Entry</button></div></div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-emerald-50/50 border border-emerald-100 p-5 rounded-2xl shadow-sm">
           <p className="text-sm font-medium text-emerald-800 mb-1">Total Credit</p>
           <h3 className="text-2xl font-bold text-emerald-900 flex items-center gap-1">
@@ -370,6 +421,16 @@ export default function AccountsGeneralPage() {
             <IndianRupee className="w-5 h-5 opacity-70" />
             {netBalance.toLocaleString('en-IN')}
           </h3>
+        </div>
+        <div className="bg-amber-50/50 border border-amber-200 p-5 rounded-2xl shadow-sm">
+          <p className="text-sm font-medium text-amber-800 mb-1">Pending Receivables</p>
+          <h3 className="text-2xl font-bold text-amber-900 flex items-center gap-1">
+            <IndianRupee className="w-5 h-5 opacity-70" />
+            {outstandingBalance.toLocaleString('en-IN')}
+          </h3>
+          <p className="text-xs text-amber-700/80 mt-1 font-medium">
+            {pendingProjects.length} pending {pendingProjects.length === 1 ? 'project' : 'projects'}
+          </p>
         </div>
       </div>
 
@@ -506,50 +567,24 @@ export default function AccountsGeneralPage() {
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-card border border-border p-6 rounded-2xl shadow-2xl max-w-md w-full"
+              className="bg-card border border-border p-6 rounded-2xl shadow-2xl max-w-md w-full max-h-[92vh] overflow-y-auto"
             >
               <h2 className="text-xl font-bold text-foreground mb-4">Add Manual Entry</h2>
               <form onSubmit={handleAddEntry} className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">Name / Description</label>
-                  {entryType === 'credit' ? (
-                    <select 
-                      value={entryName} 
-                      onChange={e => setEntryName(e.target.value)} 
-                      required 
-                      className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring mb-2"
-                    >
-                      <option value="">Select Project...</option>
-                      {pendingProjects.map(p => (
-                        <option key={p.id} value={p.id}>{p.name} (Pending: ₹{p.pending.toLocaleString('en-IN')})</option>
-                      ))}
-                      <option value="Other">Other (Custom)</option>
-                    </select>
-                  ) : (
-                    <select 
-                      value={entryName} 
-                      onChange={e => setEntryName(e.target.value)} 
-                      required 
-                      className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring mb-2"
-                    >
-                      <option value="">Select Category...</option>
-                      <option value="Salary">Salary</option>
-                      <option value="Ads">Ads</option>
-                      <option value="Recharge">Recharge</option>
-                      <option value="Other">Other (Custom)</option>
-                    </select>
-                  )}
-                  {entryName === 'Other' && (
-                    <input 
-                      type="text" 
-                      value={customName} 
-                      onChange={e => setCustomName(e.target.value)} 
-                      required 
-                      className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" 
-                      placeholder="Specify custom name..." 
-                    />
-                  )}
+                  <label className="block text-sm font-medium text-foreground mb-1">Date</label>
+                  <input 
+                    type="date" 
+                    value={entryDate} 
+                    onChange={e => setEntryDate(e.target.value)} 
+                    required 
+                    className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" 
+                  />
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    Select today or pick a previous date to record older entries.
+                  </p>
                 </div>
+
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-1">Type</label>
                   <div className="grid grid-cols-2 gap-3">
@@ -565,13 +600,150 @@ export default function AccountsGeneralPage() {
                     </label>
                   </div>
                 </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">
+                    {entryType === 'credit' ? 'Project / Source' : 'Category / Project Expense'}
+                  </label>
+                  {entryType === 'credit' ? (
+                    <select 
+                      value={entryName} 
+                      onChange={e => setEntryName(e.target.value)} 
+                      required 
+                      className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring mb-2"
+                    >
+                      <option value="">Select Project...</option>
+                      {pendingProjects.length > 0 && (
+                        <optgroup label="Pending Accounts (Unpaid / Partial)">
+                          {pendingProjects.map(p => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} (Rest Due: ₹{p.pending.toLocaleString('en-IN')})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {allProjects.filter(p => p.pending <= 0).length > 0 && (
+                        <optgroup label="Completed Payment Projects">
+                          {allProjects.filter(p => p.pending <= 0).map(p => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} (Fully Paid)
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <option value="Other">Other (Custom Source)</option>
+                    </select>
+                  ) : (
+                    <select 
+                      value={entryName} 
+                      onChange={e => setEntryName(e.target.value)} 
+                      required 
+                      className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring mb-2"
+                    >
+                      <option value="">Select Category...</option>
+                      <optgroup label="General Expenses">
+                        <option value="Salary">Salary</option>
+                        <option value="Ads">Ads</option>
+                        <option value="Recharge">Recharge</option>
+                        <option value="Domain / Hosting">Domain / Hosting</option>
+                        <option value="Software / Tools">Software / Tools</option>
+                        <option value="Office / Misc">Office / Misc</option>
+                      </optgroup>
+                      {allProjects.length > 0 && (
+                        <optgroup label="Project Expenses / Payouts">
+                          {allProjects.map(p => (
+                            <option key={p.id} value={`proj_exp_${p.id}`}>
+                              {p.name} (Project Expense)
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <option value="Other">Other (Custom Expense)</option>
+                    </select>
+                  )}
+                  {entryName === 'Other' && (
+                    <input 
+                      type="text" 
+                      value={customName} 
+                      onChange={e => setCustomName(e.target.value)} 
+                      required 
+                      className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" 
+                      placeholder="Specify custom description..." 
+                    />
+                  )}
+                </div>
+
+                {/* Project Breakdown & Rest (Reseet) Amount Preview */}
+                {selectedProjectData && (
+                  <div className="bg-secondary/40 border border-border rounded-xl p-3 text-xs space-y-2">
+                    <div className="flex justify-between items-center font-bold text-foreground">
+                      <span>Project: {selectedProjectData.name}</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-md bg-secondary text-foreground font-semibold">
+                        Work: {selectedProjectData.status || 'Active'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1 border-t border-border text-center">
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">Total Quote</span>
+                        <span className="font-semibold text-foreground">₹{selectedProjectData.total.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">Paid So Far</span>
+                        <span className="font-semibold text-emerald-600">₹{selectedProjectData.advance.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[10px]">Rest Due</span>
+                        <span className="font-bold text-amber-600">₹{selectedProjectData.pending.toLocaleString('en-IN')}</span>
+                      </div>
+                    </div>
+                    {entryType === 'credit' && Number(entryAmount) > 0 && (
+                      <div className="border-t border-border pt-1.5 flex justify-between font-bold text-foreground">
+                        <span>Rest Amount After Payment:</span>
+                        <span className={Math.max(0, selectedProjectData.pending - Number(entryAmount)) === 0 ? 'text-emerald-600' : 'text-amber-600'}>
+                          ₹{Math.max(0, selectedProjectData.pending - Number(entryAmount)).toLocaleString('en-IN')}
+                          {selectedProjectData.pending - Number(entryAmount) <= 0 && ' (Fully Cleared)'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-1">Amount</label>
                   <div className="relative">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-medium">₹</span>
-                    <input type="number" value={entryAmount} onChange={e => setEntryAmount(e.target.value)} required min="1" className="w-full bg-background border border-border rounded-lg py-2 pl-7 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="0" />
+                    <input 
+                      type="number" 
+                      value={entryAmount} 
+                      onChange={e => setEntryAmount(e.target.value)} 
+                      required 
+                      min="1" 
+                      className="w-full bg-background border border-border rounded-lg py-2 pl-7 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" 
+                      placeholder="0" 
+                    />
                   </div>
                 </div>
+
+                {/* Debit Rest (Reseet) Amount Display */}
+                {entryType === 'debit' && (
+                  <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-3 text-xs space-y-1.5">
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Current Account Balance:</span>
+                      <span className="font-semibold text-foreground">₹{currentRunningBalance.toLocaleString('en-IN')}</span>
+                    </div>
+                    <div className="flex justify-between text-red-600 font-medium">
+                      <span>Debit Amount:</span>
+                      <span>- ₹{(Number(entryAmount) || 0).toLocaleString('en-IN')}</span>
+                    </div>
+                    <div className="border-t border-red-500/20 pt-1.5 flex justify-between font-bold text-foreground">
+                      <span>Rest / Remaining Account Balance:</span>
+                      <span className={(currentRunningBalance - (Number(entryAmount) || 0)) < 0 ? 'text-red-500' : 'text-emerald-600'}>
+                        ₹{(currentRunningBalance - (Number(entryAmount) || 0)).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex gap-3 pt-4 border-t border-border mt-6">
                   <button type="button" onClick={() => setShowModal(false)} className="flex-1 px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-secondary rounded-lg transition-colors">Cancel</button>
                   <button type="submit" disabled={isSubmitting} className="flex-1 bg-foreground text-background hover:opacity-90 px-4 py-2 rounded-lg text-sm font-bold transition-all shadow-sm disabled:opacity-50 flex justify-center items-center gap-2">
