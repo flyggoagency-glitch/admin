@@ -323,3 +323,180 @@ export async function fetchMetaPayments(): Promise<MetaPaymentsResponse> {
   return res.json();
 }
 
+export interface SharedPortalItem {
+  token: string;
+  accountId: string;
+  accountName: string;
+  currency: string;
+  createdAt: number;
+  updatedAt: number;
+  isActive: boolean;
+  shareUrl: string;
+  customClientTitle?: string;
+}
+
+export interface ClientPortalViewData {
+  success: boolean;
+  portal: {
+    token: string;
+    accountName: string;
+    accountId: string;
+    currency: string;
+    createdAt: number;
+    updatedAt: number;
+  };
+  account: {
+    name: string;
+    accountId: string;
+    currency: string;
+    timezone: string;
+    status: string;
+    walletBalance: number;
+    lifetimeSpend: number;
+    spendCap: number | null;
+    isPrepay: boolean;
+  };
+  overview: {
+    spend: number;
+    impressions: number;
+    reach: number;
+    clicks: number;
+    ctr: number;
+    cpc: number;
+    cpm: number;
+    results: number;
+    cost_per_result: number;
+    chatsStarted?: number;
+    date_start?: string;
+    date_stop?: string;
+  };
+  dailyTrends: Array<{
+    date: string;
+    spend: number;
+    impressions: number;
+    reach: number;
+    clicks: number;
+    ctr: number;
+    cpc: number;
+    results: number;
+    chatsStarted?: number;
+  }>;
+  campaigns: Array<{
+    id: string;
+    name: string;
+    status: string;
+    effective_status: string;
+    objective: string;
+    daily_budget?: string;
+    lifetime_budget?: string;
+    start_time?: string;
+    stop_time?: string;
+    insights?: {
+      spend: number;
+      impressions: number;
+      reach: number;
+      clicks: number;
+      ctr: number;
+      cpc: number;
+      cpm: number;
+      results: number;
+      cost_per_result: number;
+      chatsStarted?: number;
+    };
+  }>;
+  datePreset: string;
+  lastSyncedAt: number;
+}
+
+export async function fetchSharedPortals(): Promise<SharedPortalItem[]> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/meta/portal/share', {
+    method: 'GET',
+    headers,
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch shared portals (${res.status})`);
+  }
+  const data = await res.json();
+  return data.portals || [];
+}
+
+export async function createOrGetSharedPortal(
+  accountId: string,
+  accountName: string,
+  currency: string = 'INR'
+): Promise<{ portal: SharedPortalItem; shareUrl: string }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/meta/portal/share', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      action: 'get_or_create',
+      accountId,
+      accountName,
+      currency,
+    }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Failed to create share portal (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function toggleSharedPortalActive(
+  token: string,
+  isActive: boolean
+): Promise<{ portal: SharedPortalItem; shareUrl: string }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/meta/portal/share', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      action: 'toggle',
+      token,
+      isActive,
+    }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Failed to toggle share portal (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function regenerateSharedPortalToken(
+  accountId: string,
+  accountName: string,
+  currency: string = 'INR'
+): Promise<{ portal: SharedPortalItem; shareUrl: string }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/meta/portal/share', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      action: 'regenerate',
+      accountId,
+      accountName,
+      currency,
+    }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Failed to regenerate portal link (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchClientPortalData(token: string, datePreset: string = 'last_30d'): Promise<ClientPortalViewData> {
+  const res = await fetch(`/api/meta/portal/view?token=${encodeURIComponent(token)}&date_preset=${encodeURIComponent(datePreset)}`, {
+    method: 'GET',
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.error || `Failed to load client statistics (${res.status})`);
+  }
+  return res.json();
+}
+

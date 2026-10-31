@@ -19,9 +19,11 @@ import {
   Settings,
   Lock,
   Save,
-  Sliders
+  Sliders,
+  Share2
 } from 'lucide-react';
 import { AdTabs } from '@/components/ads/AdTabs';
+import { ShareClientPortalModal } from '@/components/ads/ShareClientPortalModal';
 import { 
   fetchMetaStatus, 
   selectMetaAdAccount, 
@@ -30,8 +32,10 @@ import {
   triggerMetaSync, 
   fetchMetaConfig,
   saveMetaConfig,
+  fetchSharedPortals,
   MetaStatusResponse,
-  MetaConfigResponse
+  MetaConfigResponse,
+  SharedPortalItem
 } from '@/lib/meta-client';
 import { cn } from '@/lib/utils';
 
@@ -53,6 +57,16 @@ export default function AdAccountsPage() {
   const [savingConfig, setSavingConfig] = useState(false);
   const [copiedUri, setCopiedUri] = useState(false);
   const [notification, setNotification] = useState<{ type: 'success' | 'error' | 'warning'; message: string } | null>(null);
+
+  // Client Portal Sharing states
+  const [sharedPortals, setSharedPortals] = useState<Record<string, SharedPortalItem>>({});
+  const [selectedShareAccount, setSelectedShareAccount] = useState<{
+    id: string;
+    account_id: string;
+    name: string;
+    currency: string;
+  } | null>(null);
+  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
 
   // Read URL search params for OAuth redirect results
   useEffect(() => {
@@ -83,15 +97,23 @@ export default function AdAccountsPage() {
 
   const loadStatus = async () => {
     try {
-      const [res, cfg] = await Promise.all([
+      const [res, cfg, portalsList] = await Promise.all([
         fetchMetaStatus().catch(() => null),
         fetchMetaConfig().catch(() => null),
+        fetchSharedPortals().catch(() => []),
       ]);
       if (res) setStatus(res);
       if (cfg) {
         setConfig(cfg);
         if (cfg.appId) setAppIdInput(cfg.appId);
         if (cfg.configId) setConfigIdInput(cfg.configId);
+      }
+      if (portalsList && Array.isArray(portalsList)) {
+        const map: Record<string, SharedPortalItem> = {};
+        portalsList.forEach((p: SharedPortalItem) => {
+          map[p.accountId.replace('act_', '')] = p;
+        });
+        setSharedPortals(map);
       }
     } catch (err: any) {
       console.error('Failed to load status:', err);
@@ -376,13 +398,16 @@ export default function AdAccountsPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {status?.adAccounts.map((account) => {
               const isSelected = account.id === status.selectedAccountId || account.account_id === status.selectedAccountId;
+              const cleanId = account.account_id || account.id.replace('act_', '');
+              const activePortal = sharedPortals[cleanId];
+              const isShareActive = activePortal?.isActive;
 
               return (
                 <div
                   key={account.id}
                   onClick={() => !isSelected && !selecting && handleAccountSelect(account.id)}
                   className={cn(
-                    "p-4 rounded-xl border transition-all cursor-pointer flex items-center justify-between",
+                    "p-4 rounded-xl border transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3",
                     isSelected
                       ? "bg-primary/5 border-primary shadow-sm"
                       : "bg-secondary/20 border-border hover:bg-secondary/40 hover:border-foreground/20"
@@ -395,7 +420,13 @@ export default function AdAccountsPage() {
                       </span>
                       {isSelected && (
                         <span className="text-[10px] bg-primary text-primary-foreground font-bold px-2 py-0.5 rounded-full">
-                          ACTIVE
+                          CURRENT VIEW
+                        </span>
+                      )}
+                      {isShareActive && (
+                        <span className="text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                          Link Active
                         </span>
                       )}
                     </div>
@@ -404,11 +435,34 @@ export default function AdAccountsPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedShareAccount({
+                          id: account.id,
+                          account_id: account.account_id,
+                          name: account.name,
+                          currency: account.currency,
+                        });
+                        setIsShareModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 transition-colors"
+                      title="Share selective profile complete statistics link to client"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Share Link</span>
+                    </button>
+
                     {isSelected ? (
-                      <CheckCircle2 className="w-5 h-5 text-primary" />
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-primary px-2.5 py-1 rounded-lg bg-primary/10">
+                        <CheckCircle2 className="w-4 h-4 text-primary" />
+                        Selected
+                      </span>
                     ) : (
                       <button
+                        type="button"
                         disabled={selecting}
                         className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-secondary text-foreground hover:bg-secondary/80 border border-border"
                       >
@@ -593,6 +647,25 @@ export default function AdAccountsPage() {
           </div>
         </div>
       )}
+
+      {/* Share Client Portal Modal */}
+      <ShareClientPortalModal
+        isOpen={isShareModalOpen}
+        onClose={() => {
+          setIsShareModalOpen(false);
+          setSelectedShareAccount(null);
+          fetchSharedPortals().then(list => {
+            if (Array.isArray(list)) {
+              const map: Record<string, SharedPortalItem> = {};
+              list.forEach((p: SharedPortalItem) => {
+                map[p.accountId.replace('act_', '')] = p;
+              });
+              setSharedPortals(map);
+            }
+          }).catch(() => {});
+        }}
+        account={selectedShareAccount}
+      />
     </div>
   );
 }
