@@ -7,7 +7,10 @@ import {
   Briefcase,
   TrendingUp,
   FolderKanban,
-  RefreshCw
+  RefreshCw,
+  Wallet,
+  ArrowUpRight,
+  Plus
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { db } from '@/lib/firebase';
@@ -15,6 +18,9 @@ import { collection, doc, query, where, getDocs, getDoc, collectionGroup, update
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
 import Link from 'next/link';
 import { useModal } from '@/components/CustomModalProvider';
+import { fetchMetaStatus } from '@/lib/meta-client';
+import { formatCurrency, extractWalletBalance } from '@/lib/meta';
+import { AddFundsModal } from '@/components/ads/AddFundsModal';
 
 interface AttendanceRecord {
   email: string;
@@ -36,6 +42,13 @@ export default function FounderDashboard() {
   const [completedCount, setCompletedCount] = useState(0);
 
   const [totalFollowUps, setTotalFollowUps] = useState(0);
+
+  // Financial Funds state
+  const [bankBalance, setBankBalance] = useState<number>(0);
+  const [adWalletBalance, setAdWalletBalance] = useState<number>(0);
+  const [totalFundAvailable, setTotalFundAvailable] = useState<number>(0);
+  const [metaAccount, setMetaAccount] = useState<{ id: string; name: string } | null>(null);
+  const [isAddFundsOpen, setIsAddFundsOpen] = useState<boolean>(false);
 
   const currentDate = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -198,7 +211,66 @@ export default function FounderDashboard() {
       }
     };
 
-    await Promise.all([fetchAttendance(), fetchProjects(), fetchMyTasks(), fetchLeads()]);
+    const fetchBankFund = async () => {
+      try {
+        const userDocRef = doc(db, 'users', user.uid);
+        const userSnap = await getDoc(userDocRef);
+        let loadedOpeningBalance = 0;
+        if (userSnap.exists() && typeof userSnap.data().bankOpeningBalance === 'number') {
+          loadedOpeningBalance = userSnap.data().bankOpeningBalance;
+        }
+
+        const q = query(collection(db, 'users', user.uid, 'accounts_ledger'));
+        const querySnapshot = await getDocs(q);
+        let totalCredit = 0;
+        let totalDebit = 0;
+        querySnapshot.forEach((docSnap) => {
+          const data = docSnap.data();
+          if (data.type === 'credit' || data.type === 'bank_adj_credit') totalCredit += Number(data.amount) || 0;
+          if (data.type === 'debit' || data.type === 'bank_adj_debit') totalDebit += Number(data.amount) || 0;
+          if (data.type === 'Project Assigned' && data.advanceAmount > 0) totalCredit += Number(data.advanceAmount) || 0;
+        });
+
+        const calculatedBankBalance = loadedOpeningBalance + totalCredit - totalDebit;
+        setBankBalance(calculatedBankBalance);
+        return calculatedBankBalance;
+      } catch (err) {
+        console.error("Error fetching bank fund:", err);
+        return 0;
+      }
+    };
+
+    const fetchMetaFund = async () => {
+      try {
+        const status = await fetchMetaStatus();
+        if (status && status.connected) {
+          const adWallet = status.walletBalance ?? extractWalletBalance(status.selectedAccount);
+          setAdWalletBalance(adWallet);
+          if (status.selectedAccount) {
+            setMetaAccount({
+              id: status.selectedAccount.account_id || status.selectedAccount.id,
+              name: status.selectedAccount.name,
+            });
+          }
+          return adWallet;
+        }
+        return 0;
+      } catch (err) {
+        console.error("Error fetching meta ad fund:", err);
+        return 0;
+      }
+    };
+
+    const [bFund, mFund] = await Promise.all([
+      fetchBankFund(),
+      fetchMetaFund(),
+      fetchAttendance(),
+      fetchProjects(),
+      fetchMyTasks(),
+      fetchLeads()
+    ]);
+
+    setTotalFundAvailable((bFund || 0) + (mFund || 0));
     setLoading(false);
   }; // end of fetchData
 
@@ -288,10 +360,80 @@ export default function FounderDashboard() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
         
-        {/* Quick Stats */}
-        <div className="bg-card border border-border p-5 rounded-xl col-span-1 shadow-sm flex flex-col justify-between">
+        {/* Total Fund Available */}
+        <div className="bg-card border border-border p-5 rounded-xl col-span-12 sm:col-span-6 lg:col-span-4 shadow-sm flex flex-col justify-between relative overflow-hidden group">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-foreground">
+                Total Fund Available
+              </h2>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 inline-flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                Live Liquidity
+              </span>
+            </div>
+            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <Wallet className="w-4 h-4" />
+            </div>
+          </div>
+
+          <div className="my-2">
+            <div className="text-3xl font-extrabold tracking-tight text-foreground font-mono">
+              {loading ? '₹—' : formatCurrency(totalFundAvailable, 'INR')}
+            </div>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Available liquid funds across company &amp; ad accounts
+            </p>
+          </div>
+
+          <div className="pt-3 border-t border-border flex flex-col gap-2.5">
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <Link 
+                href="/founder/accounts/banking"
+                className="p-2 rounded-lg bg-secondary/40 hover:bg-secondary/70 border border-border transition-colors block"
+                title="View Company Banking Ledger"
+              >
+                <span className="text-[10px] text-muted-foreground block truncate">Company Ledger</span>
+                <span className="font-semibold text-foreground font-mono truncate block text-xs">
+                  {loading ? '...' : formatCurrency(bankBalance, 'INR')}
+                </span>
+              </Link>
+              <Link
+                href="/founder/ads/payments"
+                className="p-2 rounded-lg bg-emerald-500/5 hover:bg-emerald-500/10 border border-emerald-500/20 transition-colors block"
+                title="View Meta Ads Wallet & Payments"
+              >
+                <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block truncate">Ad Wallet (Meta)</span>
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400 font-mono truncate block text-xs">
+                  {loading ? '...' : formatCurrency(adWalletBalance, 'INR')}
+                </span>
+              </Link>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsAddFundsOpen(true)}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-500 transition-colors shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Ad Funds
+              </button>
+              <Link
+                href="/founder/accounts"
+                className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border transition-colors"
+              >
+                Accounts
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* Team Attendance */}
+        <div className="bg-card border border-border p-5 rounded-xl col-span-12 sm:col-span-6 lg:col-span-3 shadow-sm flex flex-col justify-between">
           <h2 className="text-sm font-semibold text-foreground mb-4 flex items-center justify-between">
             Team Attendance
             <Users className="w-4 h-4 text-muted-foreground" />
@@ -315,12 +457,12 @@ export default function FounderDashboard() {
         </div>
 
         {/* Projects & Leads Health */}
-        <div className="bg-card border border-border p-5 rounded-xl col-span-2 shadow-sm flex flex-col justify-between">
+        <div className="bg-card border border-border p-5 rounded-xl col-span-12 lg:col-span-5 shadow-sm flex flex-col justify-between">
           <h2 className="text-sm font-semibold text-foreground mb-4 flex items-center justify-between">
-            Projects & Leads Overview
+            Projects &amp; Leads Overview
             <TrendingUp className="w-4 h-4 text-muted-foreground" />
           </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 h-full pb-1">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 h-full pb-1">
             <div className="bg-secondary/50 p-4 rounded-lg border border-border text-center flex flex-col justify-center">
               <div className="text-xs text-muted-foreground font-medium uppercase mb-2">Active Projects</div>
               <div className="text-3xl font-bold tracking-tighter">{loading ? '-' : activeCount}</div>
@@ -338,7 +480,7 @@ export default function FounderDashboard() {
         </div>
 
         {/* Today's Team Standup */}
-        <div className="bg-card border border-border p-5 rounded-xl col-span-1 md:col-span-2 shadow-sm min-h-[300px]">
+        <div className="bg-card border border-border p-5 rounded-xl col-span-12 lg:col-span-8 shadow-sm min-h-[300px]">
           <h2 className="text-sm font-semibold text-foreground mb-4 flex items-center justify-between">
             Today's Team Standup
             <button className="text-xs text-muted-foreground hover:text-foreground">View All</button>
@@ -395,7 +537,7 @@ export default function FounderDashboard() {
         </div>
 
         {/* Active Projects List */}
-        <div className="bg-card border border-border p-5 rounded-xl col-span-1 md:col-span-1 shadow-sm h-full">
+        <div className="bg-card border border-border p-5 rounded-xl col-span-12 lg:col-span-4 shadow-sm h-full">
           <div className="flex justify-between items-center mb-4">
             <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
               Active Projects
@@ -433,7 +575,7 @@ export default function FounderDashboard() {
         </div>
 
         {/* My Pending Tasks */}
-        <div className="bg-card border border-border p-5 rounded-xl col-span-1 md:col-span-3 shadow-sm h-full">
+        <div className="bg-card border border-border p-5 rounded-xl col-span-12 shadow-sm h-full">
           <div className="flex justify-between items-center mb-4">
             <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
               My Pending Tasks
@@ -468,6 +610,20 @@ export default function FounderDashboard() {
           </div>
         </div>
       </div>
+
+      {/* Add Funds Modal */}
+      <AddFundsModal
+        isOpen={isAddFundsOpen}
+        onClose={() => setIsAddFundsOpen(false)}
+        accountId={metaAccount?.id || ''}
+        accountName={metaAccount?.name || 'Meta Ad Account'}
+        currentBalance={adWalletBalance}
+        currency="INR"
+        onSuccess={(newBalance) => {
+          setAdWalletBalance(newBalance);
+          setTotalFundAvailable(bankBalance + newBalance);
+        }}
+      />
     </div>
   );
 }
