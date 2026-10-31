@@ -330,70 +330,58 @@ export default function FounderDashboard() {
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
         
         {/* Total Fund Available (Meta Ads Only) */}
-        <div className="bg-card border border-border p-5 rounded-xl col-span-12 sm:col-span-6 lg:col-span-4 shadow-sm flex flex-col justify-between relative overflow-hidden group">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-foreground">
-                Total Fund Available
-              </h2>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 inline-flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Meta Ads
-              </span>
+        <div className="bg-card border border-border p-5 rounded-xl col-span-12 sm:col-span-6 lg:col-span-4 shadow-sm flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-foreground">
+                  Total Fund Available
+                </h2>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 inline-flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  Meta Ads
+                </span>
+              </div>
+              <div className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <Wallet className="w-4 h-4" />
+              </div>
             </div>
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-              <Wallet className="w-4 h-4" />
+
+            <div className="my-1.5">
+              <div className="text-3xl font-extrabold tracking-tight text-foreground font-mono">
+                {loading ? '₹—' : formatCurrency(adWalletBalance, 'INR')}
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Available prepaid balance for Meta advertising
+              </p>
             </div>
           </div>
 
-          <div className="my-2">
-            <div className="text-3xl font-extrabold tracking-tight text-foreground font-mono">
-              {loading ? '₹—' : formatCurrency(adWalletBalance, 'INR')}
-            </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Available prepaid balance for Meta advertising
-            </p>
-          </div>
+          <div className="pt-3 mt-3 border-t border-border flex items-center justify-between gap-2">
+            <Link 
+              href="/founder/ads/accounts"
+              className="text-xs text-muted-foreground hover:text-foreground transition-colors truncate max-w-[150px] font-medium"
+              title="View Meta Ad Accounts"
+            >
+              Account: <span className="text-foreground font-semibold">{metaAccount?.name || 'Meta Ad Account'}</span>
+            </Link>
 
-          <div className="pt-3 border-t border-border flex flex-col gap-2.5">
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <Link 
-                href="/founder/ads/accounts"
-                className="p-2 rounded-lg bg-secondary/40 hover:bg-secondary/70 border border-border transition-colors block"
-                title="View Meta Ad Accounts"
-              >
-                <span className="text-[10px] text-muted-foreground block truncate">Active Account</span>
-                <span className="font-semibold text-foreground font-mono truncate block text-xs">
-                  {loading ? '...' : (metaAccount?.name || 'Meta Account')}
-                </span>
-              </Link>
-              <Link
-                href="/founder/ads/payments"
-                className="p-2 rounded-lg bg-emerald-500/5 hover:bg-emerald-500/10 border border-emerald-500/20 transition-colors block"
-                title="View Payment History & Billing Hub"
-              >
-                <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block truncate">Billing Hub</span>
-                <span className="font-semibold text-emerald-600 dark:text-emerald-400 font-mono truncate block text-xs flex items-center gap-1">
-                  History <ArrowUpRight className="w-3 h-3" />
-                </span>
-              </Link>
-            </div>
-
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsAddFundsOpen(true)}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-500 transition-colors shadow-xs"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-500 transition-colors shadow-xs"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add Funds
               </button>
               <Link
                 href="/founder/ads/payments"
-                className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border transition-colors"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border transition-colors"
+                title="View Payment History"
               >
-                Payments
-                <ArrowUpRight className="w-3.5 h-3.5" />
+                <span>Payments</span>
+                <ArrowUpRight className="w-3 h-3" />
               </Link>
             </div>
           </div>
@@ -401,48 +389,73 @@ export default function FounderDashboard() {
 
         {/* Team Attendance */}
         <div className="bg-card border border-border p-5 rounded-xl col-span-12 sm:col-span-6 lg:col-span-3 shadow-sm flex flex-col justify-between">
-          <h2 className="text-sm font-semibold text-foreground mb-4 flex items-center justify-between">
-            Team Attendance
-            <Users className="w-4 h-4 text-muted-foreground" />
-          </h2>
           <div>
-            <div className="flex gap-6 mt-2">
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="text-sm font-semibold text-foreground">
+                Team Attendance
+              </h2>
+              <Users className="w-4 h-4 text-muted-foreground" />
+            </div>
+
+            <div className="flex items-center justify-between gap-4 my-2">
               <div>
-                <div className="text-sm text-muted-foreground mb-1">Present</div>
-                <div className="text-4xl font-bold text-green-600 tracking-tighter">{loading ? '-' : presentCount}</div>
+                <div className="text-xs text-muted-foreground font-medium mb-0.5">Present</div>
+                <div className="text-3xl font-bold text-green-600 tracking-tight">{loading ? '-' : presentCount}</div>
               </div>
               <div>
-                <div className="text-sm text-muted-foreground mb-1">Late</div>
-                <div className="text-4xl font-bold text-yellow-600 tracking-tighter">{loading ? '-' : lateCount}</div>
+                <div className="text-xs text-muted-foreground font-medium mb-0.5">Late</div>
+                <div className="text-3xl font-bold text-yellow-600 tracking-tight">{loading ? '-' : lateCount}</div>
               </div>
               <div>
-                <div className="text-sm text-muted-foreground mb-1">Absent</div>
-                <div className="text-4xl font-bold text-red-600 tracking-tighter">{loading ? '-' : absentCount}</div>
+                <div className="text-xs text-muted-foreground font-medium mb-0.5">Absent</div>
+                <div className="text-3xl font-bold text-red-600 tracking-tight">{loading ? '-' : absentCount}</div>
               </div>
             </div>
+          </div>
+
+          <div className="pt-3 mt-3 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
+            <span>{presentCount} of {teamMembers.length} active today</span>
+            <span className={cn(
+              "px-2 py-0.5 rounded-full text-[10px] font-semibold",
+              presentCount > 0 ? "bg-green-500/10 text-green-600" : "bg-red-500/10 text-red-600"
+            )}>
+              {presentCount === teamMembers.length && teamMembers.length > 0 ? 'All Present' : `${absentCount} Absent`}
+            </span>
           </div>
         </div>
 
         {/* Projects & Leads Health */}
         <div className="bg-card border border-border p-5 rounded-xl col-span-12 lg:col-span-5 shadow-sm flex flex-col justify-between">
-          <h2 className="text-sm font-semibold text-foreground mb-4 flex items-center justify-between">
-            Projects &amp; Leads Overview
-            <TrendingUp className="w-4 h-4 text-muted-foreground" />
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 h-full pb-1">
-            <div className="bg-secondary/50 p-4 rounded-lg border border-border text-center flex flex-col justify-center">
-              <div className="text-xs text-muted-foreground font-medium uppercase mb-2">Active Projects</div>
-              <div className="text-3xl font-bold tracking-tighter">{loading ? '-' : activeCount}</div>
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="text-sm font-semibold text-foreground">
+                Projects &amp; Leads Overview
+              </h2>
+              <TrendingUp className="w-4 h-4 text-muted-foreground" />
             </div>
-            <div className="bg-secondary/50 p-4 rounded-lg border border-border text-center flex flex-col justify-center">
-              <div className="text-xs text-muted-foreground font-medium uppercase mb-2">Completed Projects</div>
-              <div className="text-3xl font-bold text-green-600 tracking-tighter">{loading ? '-' : completedCount}</div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 my-2">
+              <div className="bg-secondary/50 p-2.5 rounded-lg border border-border text-center flex flex-col justify-center">
+                <div className="text-[10px] text-muted-foreground font-medium uppercase mb-0.5">Active Projects</div>
+                <div className="text-2xl font-bold tracking-tight">{loading ? '-' : activeCount}</div>
+              </div>
+              <div className="bg-secondary/50 p-2.5 rounded-lg border border-border text-center flex flex-col justify-center">
+                <div className="text-[10px] text-muted-foreground font-medium uppercase mb-0.5">Completed</div>
+                <div className="text-2xl font-bold text-green-600 tracking-tight">{loading ? '-' : completedCount}</div>
+              </div>
+              <div className="bg-secondary/50 p-2.5 rounded-lg border border-border text-center flex flex-col justify-center">
+                <div className="text-[10px] text-muted-foreground font-medium uppercase mb-0.5">Follow-ups</div>
+                <div className="text-2xl font-bold text-amber-500 tracking-tight">{loading ? '-' : totalFollowUps}</div>
+              </div>
             </div>
-            
-            <div className="bg-secondary/50 p-4 rounded-lg border border-border text-center flex flex-col justify-center">
-              <div className="text-xs text-muted-foreground font-medium uppercase mb-2">Pending Follow-ups</div>
-              <div className="text-3xl font-bold text-amber-500 tracking-tighter">{loading ? '-' : totalFollowUps}</div>
-            </div>
+          </div>
+
+          <div className="pt-3 mt-3 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
+            <span>{activeCount + completedCount} Total Projects tracked</span>
+            <Link href="/founder/projects" className="text-foreground hover:underline font-medium inline-flex items-center gap-0.5">
+              <span>View all</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </Link>
           </div>
         </div>
 
