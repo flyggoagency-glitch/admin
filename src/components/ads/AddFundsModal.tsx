@@ -81,10 +81,10 @@ export function AddFundsModal({
     setPollCount(0);
     initialBalanceRef.current = currentBalance;
 
-    // Target Meta Billing Hub directly for this ad account
+    // Target Meta Billing Hub Payment Settings directly for this ad account
     const metaBillingUrl = cleanAccountId 
-      ? `https://adsmanager.facebook.com/billing_hub/account?act=${cleanAccountId}`
-      : 'https://adsmanager.facebook.com/billing_hub';
+      ? `https://business.facebook.com/billing_hub/payment_settings?act=${cleanAccountId}`
+      : 'https://business.facebook.com/billing_hub/payment_settings';
 
     // Open Meta Billing Hub in a popup window
     const popupWidth = 1000;
@@ -272,6 +272,29 @@ export function AddFundsModal({
               >
                 Cancel
               </button>
+            </div>
+
+            <div className="pt-1 text-[11px] text-muted-foreground flex flex-wrap items-center justify-center gap-2">
+              <span>Checkout popup blocked?</span>
+              <a
+                href={`https://business.facebook.com/billing_hub/payment_settings?act=${cleanAccountId}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary hover:underline inline-flex items-center gap-0.5 font-medium"
+              >
+                <span>Open Meta Payment Settings</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+              <span>or</span>
+              <a
+                href={`https://adsmanager.facebook.com/adsmanager/manage/billing?act=${cleanAccountId}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary hover:underline inline-flex items-center gap-0.5 font-medium"
+              >
+                <span>Ads Manager Billing</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
             </div>
           </div>
         ) : (

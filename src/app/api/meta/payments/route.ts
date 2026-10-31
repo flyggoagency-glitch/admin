@@ -135,7 +135,7 @@ export async function GET() {
           paymentMethod: `Prepaid Deposit (${method})`,
           billingReason: 'Prepaid Wallet Funds Added',
           chargeType: 'FUNDS_ADDED',
-          downloadUrl: `https://adsmanager.facebook.com/billing_hub/account?act=${cleanAccountId}`,
+          downloadUrl: `https://business.facebook.com/billing_hub?act=${cleanAccountId}`,
         });
       }
       // B: Ad Account Billing Charge (Spend deduction from wallet)
@@ -165,7 +165,7 @@ export async function GET() {
           paymentMethod: 'Prepaid Wallet Balance',
           billingReason: 'Ad Spend Billing Deduction',
           chargeType: 'SPEND_DEDUCTION',
-          downloadUrl: `https://adsmanager.facebook.com/billing_hub/account?act=${cleanAccountId}`,
+          downloadUrl: `https://business.facebook.com/billing_hub?act=${cleanAccountId}`,
         });
       }
     }
@@ -201,7 +201,7 @@ export async function GET() {
         paymentMethod: 'Prepaid Wallet Balance',
         billingReason: `Daily Ad Spend Deduction (${(parseInt(item.clicks, 10) || 0).toLocaleString()} clicks)`,
         chargeType: 'SPEND_DEDUCTION',
-        downloadUrl: `https://adsmanager.facebook.com/billing_hub/account?act=${cleanAccountId}`,
+        downloadUrl: `https://business.facebook.com/billing_hub?act=${cleanAccountId}`,
       });
     }
 

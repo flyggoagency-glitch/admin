@@ -366,7 +366,7 @@ export default function PaymentsPage() {
             <span>Add Funds</span>
           </button>
           <a
-            href={cleanAccountId ? `https://adsmanager.facebook.com/billing_hub/account?act=${cleanAccountId}` : 'https://adsmanager.facebook.com/billing_hub'}
+            href={cleanAccountId ? `https://business.facebook.com/billing_hub/payment_settings?act=${cleanAccountId}` : 'https://business.facebook.com/billing_hub'}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-secondary text-foreground hover:bg-secondary/80 border border-border transition-all shadow-xs"
@@ -635,7 +635,7 @@ export default function PaymentsPage() {
                       {/* Receipt Download / Meta Link */}
                       <td className="py-3.5 px-4 text-right font-sans whitespace-nowrap">
                         <a
-                          href={payment.downloadUrl || (cleanAccountId ? `https://adsmanager.facebook.com/billing_hub/account?act=${cleanAccountId}` : 'https://adsmanager.facebook.com/billing_hub')}
+                          href={payment.downloadUrl || (cleanAccountId ? `https://business.facebook.com/billing_hub?act=${cleanAccountId}` : 'https://business.facebook.com/billing_hub')}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-secondary text-foreground hover:bg-secondary/80 border border-border transition-colors shadow-xs"
@@ -679,7 +679,7 @@ export default function PaymentsPage() {
                 </button>
               )}
               <a
-                href={cleanAccountId ? `https://adsmanager.facebook.com/billing_hub/account?act=${cleanAccountId}` : 'https://adsmanager.facebook.com/billing_hub'}
+                href={cleanAccountId ? `https://business.facebook.com/billing_hub/payment_settings?act=${cleanAccountId}` : 'https://business.facebook.com/billing_hub'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-sm"

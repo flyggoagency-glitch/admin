@@ -247,7 +247,7 @@ export default function AdsOverviewPage() {
                 <span>Add Funds (UPI)</span>
               </button>
               <a
-                href={`https://adsmanager.facebook.com/billing_hub/account?act=${status.selectedAccount.account_id}`}
+                href={`https://business.facebook.com/billing_hub/payment_settings?act=${status.selectedAccount.account_id}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-secondary text-foreground hover:bg-secondary/80 border border-border transition-all shadow-xs shrink-0"
