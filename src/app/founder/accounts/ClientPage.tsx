@@ -613,24 +613,11 @@ export default function AccountsGeneralPage() {
                       className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring mb-2"
                     >
                       <option value="">Select Project...</option>
-                      {pendingProjects.length > 0 && (
-                        <optgroup label="Pending Accounts (Unpaid / Partial)">
-                          {pendingProjects.map(p => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} (Rest Due: ₹{p.pending.toLocaleString('en-IN')})
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                      {allProjects.filter(p => p.pending <= 0).length > 0 && (
-                        <optgroup label="Completed Payment Projects">
-                          {allProjects.filter(p => p.pending <= 0).map(p => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} (Fully Paid)
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
+                      {pendingProjects.map(p => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} (Pending: ₹{p.pending.toLocaleString('en-IN')})
+                        </option>
+                      ))}
                       <option value="Other">Other (Custom Source)</option>
                     </select>
                   ) : (
@@ -649,9 +636,9 @@ export default function AccountsGeneralPage() {
                         <option value="Software / Tools">Software / Tools</option>
                         <option value="Office / Misc">Office / Misc</option>
                       </optgroup>
-                      {allProjects.length > 0 && (
+                      {pendingProjects.length > 0 && (
                         <optgroup label="Project Expenses / Payouts">
-                          {allProjects.map(p => (
+                          {pendingProjects.map(p => (
                             <option key={p.id} value={`proj_exp_${p.id}`}>
                               {p.name} (Project Expense)
                             </option>
