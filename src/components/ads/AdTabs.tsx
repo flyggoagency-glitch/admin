@@ -15,10 +15,12 @@ import {
   ExternalLink,
   BookOpen,
   Wallet,
-  Receipt
+  Receipt,
+  Plus
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/lib/meta';
+import { AddFundsModal } from './AddFundsModal';
 
 export interface AdTabsProps {
   title?: string;
@@ -49,6 +51,7 @@ export function AdTabs({
 }: AdTabsProps) {
   const pathname = usePathname();
   const [internalRefreshing, setInternalRefreshing] = useState(false);
+  const [isAddFundsOpen, setIsAddFundsOpen] = useState(false);
 
   const tabs = [
     { name: "Overview", href: "/founder/ads", icon: LayoutDashboard },
@@ -99,10 +102,20 @@ export function AdTabs({
                   Connected: {accountName || accountId || "Meta Ads"}
                 </span>
                 {walletBalance !== undefined && walletBalance !== null && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shadow-xs" title="Official Available Prepaid Ad Balance from Meta">
-                    <Wallet className="w-3.5 h-3.5" />
-                    Available Balance: {formatCurrency(walletBalance, currency)}
-                  </span>
+                  <div className="inline-flex items-center gap-1.5 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shadow-xs" title="Official Available Prepaid Ad Balance from Meta">
+                      <Wallet className="w-3.5 h-3.5" />
+                      Available Balance: {formatCurrency(walletBalance, currency)}
+                    </span>
+                    <button
+                      onClick={() => setIsAddFundsOpen(true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-all shadow-xs cursor-pointer"
+                      title="Add funds directly to your Meta prepaid wallet"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Add Funds</span>
+                    </button>
+                  </div>
                 )}
                 {unbilledSpend !== undefined && unbilledSpend !== null && unbilledSpend > 0 && (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-secondary text-foreground border border-border shadow-xs" title="Amount spent since last payment threshold">
@@ -174,6 +187,19 @@ export function AdTabs({
           );
         })}
       </div>
+
+      {/* Interactive Add Funds Modal */}
+      <AddFundsModal
+        isOpen={isAddFundsOpen}
+        onClose={() => setIsAddFundsOpen(false)}
+        accountId={accountId}
+        accountName={accountName}
+        currentBalance={walletBalance ?? 0}
+        currency={currency}
+        onSuccess={() => {
+          if (onRefresh) onRefresh();
+        }}
+      />
     </div>
   );
 }

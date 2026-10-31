@@ -23,9 +23,11 @@ import {
   FileText,
   ArrowDownLeft,
   Sparkles,
-  Info
+  Info,
+  Plus
 } from 'lucide-react';
 import { AdTabs } from '@/components/ads/AdTabs';
+import { AddFundsModal } from '@/components/ads/AddFundsModal';
 import { 
   fetchMetaPayments, 
   triggerMetaSync, 
@@ -44,6 +46,7 @@ export default function PaymentsPage() {
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'DEPOSITS' | 'CHARGES'>('ALL');
   const [periodFilter, setPeriodFilter] = useState<'ALL' | 'THIS_MONTH'>('ALL');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [isAddFundsOpen, setIsAddFundsOpen] = useState(false);
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const loadPayments = async () => {
@@ -221,28 +224,39 @@ export default function PaymentsPage() {
       {/* 4 Financial & Payment Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Available Wallet Balance */}
-        <div className="bg-card border border-emerald-500/30 rounded-2xl p-5 shadow-sm bg-gradient-to-br from-card to-emerald-500/5 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider">
-              Available Wallet Balance
-            </span>
-            <div className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-              <Wallet className="w-4 h-4" />
+        <div className="bg-card border border-emerald-500/30 rounded-2xl p-5 shadow-sm bg-gradient-to-br from-card to-emerald-500/5 space-y-3 flex flex-col justify-between">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider">
+                Available Wallet Balance
+              </span>
+              <div className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <Wallet className="w-4 h-4" />
+              </div>
+            </div>
+            <div>
+              <p className="text-3xl font-black text-foreground font-mono">
+                {loading ? '...' : formatCurrency(walletBalance, currency)}
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Active prepaid funds ready for ads
+              </p>
             </div>
           </div>
-          <div>
-            <p className="text-3xl font-black text-foreground font-mono">
-              {loading ? '...' : formatCurrency(walletBalance, currency)}
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">
-              Active prepaid funds ready for ads
-            </p>
-          </div>
-          <div className="pt-2 border-t border-border flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Account Type</span>
-            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-              {summary?.isPrepayAccount ? 'Prepaid Wallet' : 'Postpaid Card'}
-            </span>
+          <div className="space-y-2.5 pt-2 border-t border-border">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">Account Type</span>
+              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                {summary?.isPrepayAccount ? 'Prepaid Wallet' : 'Postpaid Card'}
+              </span>
+            </div>
+            <button
+              onClick={() => setIsAddFundsOpen(true)}
+              className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-all shadow-xs cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Funds (UPI)</span>
+            </button>
           </div>
         </div>
 
@@ -343,12 +357,19 @@ export default function PaymentsPage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+          <button
+            onClick={() => setIsAddFundsOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-all shadow-sm cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Funds</span>
+          </button>
           <a
             href={cleanAccountId ? `https://adsmanager.facebook.com/billing_hub/account?act=${cleanAccountId}` : 'https://adsmanager.facebook.com/billing_hub'}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-sm"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-secondary text-foreground hover:bg-secondary/80 border border-border transition-all shadow-xs"
           >
             <span>Open Meta Billing Hub</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -670,6 +691,19 @@ export default function PaymentsPage() {
           </div>
         )}
       </div>
+
+      {/* Interactive Add Funds Modal */}
+      <AddFundsModal
+        isOpen={isAddFundsOpen}
+        onClose={() => setIsAddFundsOpen(false)}
+        accountId={data?.accountId}
+        accountName={data?.accountName}
+        currentBalance={walletBalance}
+        currency={currency}
+        onSuccess={() => {
+          loadPayments();
+        }}
+      />
     </div>
   );
 }

@@ -20,7 +20,8 @@ import {
   Sparkles,
   Wallet,
   Receipt,
-  CreditCard 
+  CreditCard,
+  Plus
 } from 'lucide-react';
 import { 
   ResponsiveContainer, 
@@ -32,6 +33,7 @@ import {
   CartesianGrid 
 } from 'recharts';
 import { AdTabs } from '@/components/ads/AdTabs';
+import { AddFundsModal } from '@/components/ads/AddFundsModal';
 import { fetchMetaStatus, fetchMetaData, triggerMetaSync, MetaStatusResponse, MetaDataResponse } from '@/lib/meta-client';
 import { formatCurrency, formatCompactNumber, parseMetaAmount, extractWalletBalance } from '@/lib/meta';
 import { cn } from '@/lib/utils';
@@ -43,6 +45,7 @@ export default function AdsOverviewPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [isAddFundsOpen, setIsAddFundsOpen] = useState<boolean>(false);
 
   const loadData = async (preset = datePreset) => {
     try {
@@ -235,15 +238,24 @@ export default function AdsOverviewPage() {
               )}
             </div>
 
-            <a
-              href={`https://adsmanager.facebook.com/billing_hub/account?act=${status.selectedAccount.account_id}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-sm shrink-0"
-            >
-              <span>Manage Wallet &amp; Billing</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </a>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                onClick={() => setIsAddFundsOpen(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-all shadow-sm shrink-0 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Funds (UPI)</span>
+              </button>
+              <a
+                href={`https://adsmanager.facebook.com/billing_hub/account?act=${status.selectedAccount.account_id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-secondary text-foreground hover:bg-secondary/80 border border-border transition-all shadow-xs shrink-0"
+              >
+                <span>Meta Billing</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </a>
+            </div>
           </div>
         </div>
       )}
@@ -251,19 +263,28 @@ export default function AdsOverviewPage() {
       {/* Primary KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
         {/* Available Wallet Balance Card */}
-        <div className="bg-card border border-emerald-500/30 rounded-xl p-5 shadow-sm bg-gradient-to-br from-card to-emerald-500/5">
-          <div className="flex items-center justify-between text-muted-foreground mb-2">
-            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 font-semibold">Available in Wallet</span>
-            <div className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xs font-bold">
-              <Wallet className="w-4 h-4" />
+        <div className="bg-card border border-emerald-500/30 rounded-xl p-5 shadow-sm bg-gradient-to-br from-card to-emerald-500/5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between text-muted-foreground mb-2">
+              <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 font-semibold">Available in Wallet</span>
+              <div className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xs font-bold">
+                <Wallet className="w-4 h-4" />
+              </div>
             </div>
+            <div className="text-2xl font-bold tracking-tight text-foreground font-mono">
+              {loading ? '...' : formatCurrency(walletBalance, currency)}
+            </div>
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Official prepaid balance in wallet
+            </p>
           </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground font-mono">
-            {loading ? '...' : formatCurrency(walletBalance, currency)}
-          </div>
-          <p className="text-[11px] text-muted-foreground mt-1">
-            Official prepaid balance in wallet
-          </p>
+          <button
+            onClick={() => setIsAddFundsOpen(true)}
+            className="mt-3 w-full inline-flex items-center justify-center gap-1 py-1 rounded-lg text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 border border-emerald-500/30 transition-all cursor-pointer"
+          >
+            <Plus className="w-3 h-3" />
+            <span>Add Funds</span>
+          </button>
         </div>
         {/* 1. Total Spend */}
         <div className="bg-card border border-border rounded-xl p-5 shadow-sm">
@@ -626,6 +647,19 @@ export default function AdsOverviewPage() {
           </table>
         </div>
       </div>
+
+      {/* Interactive Add Funds Modal */}
+      <AddFundsModal
+        isOpen={isAddFundsOpen}
+        onClose={() => setIsAddFundsOpen(false)}
+        accountId={status?.selectedAccount?.id || status?.selectedAccountId}
+        accountName={status?.selectedAccount?.name}
+        currentBalance={walletBalance}
+        currency={currency}
+        onSuccess={() => {
+          loadData();
+        }}
+      />
     </div>
   );
 }
