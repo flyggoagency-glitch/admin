@@ -43,10 +43,8 @@ export default function FounderDashboard() {
 
   const [totalFollowUps, setTotalFollowUps] = useState(0);
 
-  // Financial Funds state
-  const [bankBalance, setBankBalance] = useState<number>(0);
+  // Meta Ad Funds state (strictly Meta balance)
   const [adWalletBalance, setAdWalletBalance] = useState<number>(0);
-  const [totalFundAvailable, setTotalFundAvailable] = useState<number>(0);
   const [metaAccount, setMetaAccount] = useState<{ id: string; name: string } | null>(null);
   const [isAddFundsOpen, setIsAddFundsOpen] = useState<boolean>(false);
 
@@ -211,35 +209,6 @@ export default function FounderDashboard() {
       }
     };
 
-    const fetchBankFund = async () => {
-      try {
-        const userDocRef = doc(db, 'users', user.uid);
-        const userSnap = await getDoc(userDocRef);
-        let loadedOpeningBalance = 0;
-        if (userSnap.exists() && typeof userSnap.data().bankOpeningBalance === 'number') {
-          loadedOpeningBalance = userSnap.data().bankOpeningBalance;
-        }
-
-        const q = query(collection(db, 'users', user.uid, 'accounts_ledger'));
-        const querySnapshot = await getDocs(q);
-        let totalCredit = 0;
-        let totalDebit = 0;
-        querySnapshot.forEach((docSnap) => {
-          const data = docSnap.data();
-          if (data.type === 'credit' || data.type === 'bank_adj_credit') totalCredit += Number(data.amount) || 0;
-          if (data.type === 'debit' || data.type === 'bank_adj_debit') totalDebit += Number(data.amount) || 0;
-          if (data.type === 'Project Assigned' && data.advanceAmount > 0) totalCredit += Number(data.advanceAmount) || 0;
-        });
-
-        const calculatedBankBalance = loadedOpeningBalance + totalCredit - totalDebit;
-        setBankBalance(calculatedBankBalance);
-        return calculatedBankBalance;
-      } catch (err) {
-        console.error("Error fetching bank fund:", err);
-        return 0;
-      }
-    };
-
     const fetchMetaFund = async () => {
       try {
         const status = await fetchMetaStatus();
@@ -261,8 +230,7 @@ export default function FounderDashboard() {
       }
     };
 
-    const [bFund, mFund] = await Promise.all([
-      fetchBankFund(),
+    await Promise.all([
       fetchMetaFund(),
       fetchAttendance(),
       fetchProjects(),
@@ -270,7 +238,6 @@ export default function FounderDashboard() {
       fetchLeads()
     ]);
 
-    setTotalFundAvailable((bFund || 0) + (mFund || 0));
     setLoading(false);
   }; // end of fetchData
 
@@ -362,7 +329,7 @@ export default function FounderDashboard() {
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
         
-        {/* Total Fund Available */}
+        {/* Total Fund Available (Meta Ads Only) */}
         <div className="bg-card border border-border p-5 rounded-xl col-span-12 sm:col-span-6 lg:col-span-4 shadow-sm flex flex-col justify-between relative overflow-hidden group">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
@@ -371,7 +338,7 @@ export default function FounderDashboard() {
               </h2>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 inline-flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Live Liquidity
+                Meta Ads
               </span>
             </div>
             <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
@@ -381,33 +348,33 @@ export default function FounderDashboard() {
 
           <div className="my-2">
             <div className="text-3xl font-extrabold tracking-tight text-foreground font-mono">
-              {loading ? '₹—' : formatCurrency(totalFundAvailable, 'INR')}
+              {loading ? '₹—' : formatCurrency(adWalletBalance, 'INR')}
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Available liquid funds across company &amp; ad accounts
+              Available prepaid balance for Meta advertising
             </p>
           </div>
 
           <div className="pt-3 border-t border-border flex flex-col gap-2.5">
             <div className="grid grid-cols-2 gap-2 text-xs">
               <Link 
-                href="/founder/accounts/banking"
+                href="/founder/ads/accounts"
                 className="p-2 rounded-lg bg-secondary/40 hover:bg-secondary/70 border border-border transition-colors block"
-                title="View Company Banking Ledger"
+                title="View Meta Ad Accounts"
               >
-                <span className="text-[10px] text-muted-foreground block truncate">Company Ledger</span>
+                <span className="text-[10px] text-muted-foreground block truncate">Active Account</span>
                 <span className="font-semibold text-foreground font-mono truncate block text-xs">
-                  {loading ? '...' : formatCurrency(bankBalance, 'INR')}
+                  {loading ? '...' : (metaAccount?.name || 'Meta Account')}
                 </span>
               </Link>
               <Link
                 href="/founder/ads/payments"
                 className="p-2 rounded-lg bg-emerald-500/5 hover:bg-emerald-500/10 border border-emerald-500/20 transition-colors block"
-                title="View Meta Ads Wallet & Payments"
+                title="View Payment History & Billing Hub"
               >
-                <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block truncate">Ad Wallet (Meta)</span>
-                <span className="font-semibold text-emerald-600 dark:text-emerald-400 font-mono truncate block text-xs">
-                  {loading ? '...' : formatCurrency(adWalletBalance, 'INR')}
+                <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block truncate">Billing Hub</span>
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400 font-mono truncate block text-xs flex items-center gap-1">
+                  History <ArrowUpRight className="w-3 h-3" />
                 </span>
               </Link>
             </div>
@@ -419,13 +386,13 @@ export default function FounderDashboard() {
                 className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-500 transition-colors shadow-xs"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Add Ad Funds
+                Add Funds
               </button>
               <Link
-                href="/founder/accounts"
+                href="/founder/ads/payments"
                 className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border transition-colors"
               >
-                Accounts
+                Payments
                 <ArrowUpRight className="w-3.5 h-3.5" />
               </Link>
             </div>
@@ -621,7 +588,6 @@ export default function FounderDashboard() {
         currency="INR"
         onSuccess={(newBalance) => {
           setAdWalletBalance(newBalance);
-          setTotalFundAvailable(bankBalance + newBalance);
         }}
       />
     </div>
