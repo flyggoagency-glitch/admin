@@ -49,14 +49,18 @@ export function getAppUrl(): string {
 }
 
 export function saveMetaCredentials(appId: string, appSecret?: string, configId?: string) {
-  const current = readLocalCredentials();
-  const updated = {
-    appId: appId.trim(),
-    appSecret: appSecret !== undefined ? appSecret.trim() : (current.appSecret || ''),
-    configId: configId !== undefined ? configId.trim() : (current.configId || ''),
-    updatedAt: new Date().toISOString(),
-  };
-  fs.writeFileSync(CREDENTIALS_FILE, JSON.stringify(updated, null, 2), 'utf-8');
+  try {
+    const current = readLocalCredentials();
+    const updated = {
+      appId: appId.trim(),
+      appSecret: appSecret !== undefined ? appSecret.trim() : (current.appSecret || ''),
+      configId: configId !== undefined ? configId.trim() : (current.configId || ''),
+      updatedAt: new Date().toISOString(),
+    };
+    fs.writeFileSync(CREDENTIALS_FILE, JSON.stringify(updated, null, 2), 'utf-8');
+  } catch {
+    // Ignore in read-only / unenv / edge environments
+  }
 }
 
 export function updateEnvLocal(appId: string, appSecret?: string, configId?: string) {

@@ -29,6 +29,9 @@ export interface SharedClientPortal {
 }
 
 export interface StoredMetaState extends MetaIntegrationConfig {
+  appId?: string;
+  appSecret?: string;
+  configId?: string;
   accessToken?: string;
   tokenExpiresAt?: number;
   cachedCampaigns?: MetaCampaign[];

@@ -6,18 +6,20 @@ import {
   saveMetaCredentials, 
   updateEnvLocal 
 } from '@/lib/meta-server';
+import { getStoredMetaState, saveStoredMetaState } from '@/lib/meta-store';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const appId = getMetaAppId();
-  const appSecret = getMetaAppSecret();
-  const configId = getMetaConfigId();
+  const state = await getStoredMetaState();
+  const appId = getMetaAppId() || state.appId || '';
+  const appSecret = getMetaAppSecret() || state.appSecret || '';
+  const configId = getMetaConfigId() || state.configId || '';
 
   return NextResponse.json({
-    configured: Boolean(appId && appSecret),
+    configured: Boolean(appId && (appSecret || state.appSecret)),
     appId: appId || '',
-    hasSecret: Boolean(appSecret),
+    hasSecret: Boolean(appSecret || state.appSecret),
     configId: configId || '',
   });
 }
@@ -31,18 +33,34 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Meta App ID is required.' }, { status: 400 });
     }
 
-    saveMetaCredentials(appId, appSecret, configId);
-    updateEnvLocal(appId, appSecret, configId);
+    const trimmedAppId = appId.trim();
+    const trimmedSecret = typeof appSecret === 'string' && appSecret.trim() ? appSecret.trim() : undefined;
+    const trimmedConfigId = typeof configId === 'string' && configId.trim() ? configId.trim() : undefined;
+
+    // Persist in Firestore so it works seamlessly across Edge/Cloudflare/Serverless
+    await saveStoredMetaState({
+      appId: trimmedAppId,
+      ...(trimmedSecret ? { appSecret: trimmedSecret } : {}),
+      ...(trimmedConfigId !== undefined ? { configId: trimmedConfigId } : {}),
+    });
+
+    // Try saving to local file (safely ignored in read-only / unenv runtimes)
+    try {
+      saveMetaCredentials(trimmedAppId, trimmedSecret, trimmedConfigId);
+      updateEnvLocal(trimmedAppId, trimmedSecret, trimmedConfigId);
+    } catch {
+      // Ignore filesystem errors in unenv / edge
+    }
 
     // Also update current process.env in memory
-    process.env.META_APP_ID = appId.trim();
-    if (appSecret) process.env.META_APP_SECRET = appSecret.trim();
-    if (configId !== undefined) process.env.META_CONFIG_ID = configId.trim();
+    process.env.META_APP_ID = trimmedAppId;
+    if (trimmedSecret) process.env.META_APP_SECRET = trimmedSecret;
+    if (trimmedConfigId !== undefined) process.env.META_CONFIG_ID = trimmedConfigId;
 
     return NextResponse.json({
       success: true,
       message: 'Meta Developer credentials saved successfully.',
-      configured: Boolean(appId && (appSecret || getMetaAppSecret())),
+      configured: Boolean(trimmedAppId && (trimmedSecret || getMetaAppSecret())),
     });
   } catch (error: any) {
     return NextResponse.json(

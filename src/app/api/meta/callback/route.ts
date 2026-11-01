@@ -7,7 +7,7 @@ import {
   fetchDailyPerformanceTrends 
 } from '@/lib/meta';
 import { getMetaAppId, getMetaAppSecret } from '@/lib/meta-server';
-import { saveStoredMetaState } from '@/lib/meta-store';
+import { getStoredMetaState, saveStoredMetaState } from '@/lib/meta-store';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,12 +29,16 @@ export async function GET(request: Request) {
   }
 
   try {
+    const state = await getStoredMetaState();
+    const appId = getMetaAppId() || state.appId || '';
+    const appSecret = getMetaAppSecret() || state.appSecret || '';
+
     // 1. Exchange code for long-lived 60-day token
     const { accessToken, expiresIn } = await exchangeCodeForLongLivedToken(
       code, 
       redirectUri, 
-      getMetaAppId(), 
-      getMetaAppSecret()
+      appId, 
+      appSecret
     );
     const tokenExpiresAt = Date.now() + (expiresIn * 1000);
 

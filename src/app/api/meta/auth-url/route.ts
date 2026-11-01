@@ -1,13 +1,15 @@
 import { NextResponse } from 'next/server';
 import { buildMetaOAuthUrl } from '@/lib/meta';
 import { getMetaAppId, getMetaConfigId } from '@/lib/meta-server';
+import { getStoredMetaState } from '@/lib/meta-store';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
-    const appId = getMetaAppId();
-    const configId = getMetaConfigId();
+    const metaState = await getStoredMetaState();
+    const appId = getMetaAppId() || metaState.appId;
+    const configId = getMetaConfigId() || metaState.configId;
 
     if (!appId) {
       return NextResponse.json(
@@ -25,9 +27,9 @@ export async function GET(request: Request) {
     
     // Valid OAuth Redirect URI registered in Meta Developer Dashboard
     const redirectUri = `${base}/api/meta/callback`;
-    const state = Math.random().toString(36).substring(2, 15) + Date.now().toString(36);
+    const oauthState = Math.random().toString(36).substring(2, 15) + Date.now().toString(36);
 
-    const authUrl = buildMetaOAuthUrl(redirectUri, state, appId, configId);
+    const authUrl = buildMetaOAuthUrl(redirectUri, oauthState, appId, configId);
 
     return NextResponse.json({ url: authUrl, redirectUri });
   } catch (error: any) {
