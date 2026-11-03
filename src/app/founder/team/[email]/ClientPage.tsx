@@ -7,6 +7,7 @@ import { collection, query, where, getDocs, collectionGroup } from 'firebase/fir
 import { ArrowLeft, Clock, CalendarCheck, Briefcase } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
+import { getDateKeys, getAttendanceStatus, getAttendanceTime } from '@/lib/attendance';
 
 export default function DeveloperProfilePage() {
   const params = useParams();
@@ -36,15 +37,63 @@ export default function DeveloperProfilePage() {
         });
 
         // Fetch attendance records for this developer
-        const attendanceQuery = query(collectionGroup(db, 'attendance'), where('email', '==', email));
-        const attendanceSnapshot = await getDocs(attendanceQuery);
-        let attendanceData = attendanceSnapshot.docs.map(doc => doc.data());
+        const targetEmail = email.trim().toLowerCase();
+        let attendanceDocs: any[] = [];
+        try {
+          const attendanceQuery = query(collectionGroup(db, 'attendance'), where('email', '==', email));
+          const snap = await getDocs(attendanceQuery);
+          attendanceDocs = snap.docs;
+        } catch {
+          // Fallback if composite index missing
+          const allSnap = await getDocs(collectionGroup(db, 'attendance'));
+          attendanceDocs = allSnap.docs.filter(d => (d.data().email || '').trim().toLowerCase() === targetEmail);
+        }
+
+        // Also check if any docs matched targetEmail case-insensitively
+        if (attendanceDocs.length === 0) {
+          const allSnap = await getDocs(collectionGroup(db, 'attendance'));
+          attendanceDocs = allSnap.docs.filter(d => (d.data().email || '').trim().toLowerCase() === targetEmail);
+        }
+
+        let attendanceData = attendanceDocs.map(doc => {
+          const data = doc.data();
+          return {
+            id: doc.id,
+            ...data,
+            status: getAttendanceStatus(data),
+            timeString: getAttendanceTime(data)
+          };
+        });
         
-        // Map existing attendance by date (YYYY-M-D) to easily check if they marked attendance
+        // Map existing attendance by multiple date variants to guarantee matches
         const attendanceByDate: Record<string, any> = {};
         attendanceData.forEach(record => {
-          if (record.date) {
-            attendanceByDate[record.date] = record;
+          if (record.id) attendanceByDate[record.id] = record;
+          if (record.dateId) attendanceByDate[String(record.dateId)] = record;
+          if (record.date) attendanceByDate[String(record.date)] = record;
+          if (record.isoDate) attendanceByDate[String(record.isoDate)] = record;
+          if (typeof record.timestamp === 'number' && record.timestamp > 0) {
+            getDateKeys(new Date(record.timestamp)).forEach(k => {
+              if (!attendanceByDate[k]) attendanceByDate[k] = record;
+            });
+          }
+          // Parse DD/MM/YYYY or YYYY-MM-DD string
+          if (typeof record.date === 'string') {
+            if (record.date.includes('/')) {
+              const [d, m, y] = record.date.split('/').map(Number);
+              if (y && m && d) {
+                getDateKeys(new Date(y, m - 1, d)).forEach(k => {
+                  if (!attendanceByDate[k]) attendanceByDate[k] = record;
+                });
+              }
+            } else if (record.date.includes('-')) {
+              const [y, m, d] = record.date.split('-').map(Number);
+              if (y && m && d) {
+                getDateKeys(new Date(y, m - 1, d)).forEach(k => {
+                  if (!attendanceByDate[k]) attendanceByDate[k] = record;
+                });
+              }
+            }
           }
         });
 
@@ -57,15 +106,15 @@ export default function DeveloperProfilePage() {
           const isSunday = d.getDay() === 0;
           if (isSunday) continue; // Skip Sundays
           
-          // Formats
-          const unpaddedDate = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; // Used by AttendanceProvider
-          const paddedDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; // Used by CalendarView holidays
+          const dayKeys = getDateKeys(d);
+          const paddedDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          const unpaddedDate = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
           
           if (holidaysMap[paddedDate]) continue; // Skip custom holidays
           
-          if (!attendanceByDate[unpaddedDate]) {
-            // Missing attendance on a working day! Mark as Absent.
-            // But don't mark today as Absent if it's still early in the day? Let's just mark it Absent if missing.
+          const existingRecord = dayKeys.map(k => attendanceByDate[k]).find(Boolean);
+          if (!existingRecord) {
+            // Missing attendance on a working day -> Mark as Absent.
             attendanceData.push({
               date: unpaddedDate,
               timeString: '--:--',
@@ -78,7 +127,7 @@ export default function DeveloperProfilePage() {
         }
 
         // Sort attendance by date descending
-        attendanceData.sort((a, b) => b.timestamp - a.timestamp);
+        attendanceData.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
         
         setAttendance(attendanceData);
       } catch (error) {

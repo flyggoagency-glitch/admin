@@ -21,6 +21,7 @@ import { useModal } from '@/components/CustomModalProvider';
 import { fetchMetaStatus } from '@/lib/meta-client';
 import { formatCurrency, extractWalletBalance } from '@/lib/meta';
 import { AddFundsModal } from '@/components/ads/AddFundsModal';
+import { isAttendanceForDate, getAttendanceStatus, getAttendanceTime } from '@/lib/attendance';
 
 interface AttendanceRecord {
   email: string;
@@ -79,63 +80,120 @@ export default function FounderDashboard() {
       setLoading(true);
       const fetchAttendance = async () => {
       try {
-        const todayDate = getTodayDocId();
-        
-        // Fetch team members to get expected developers and map their emails to doc IDs
+        const today = new Date();
+
+        // 1. Fetch team members and users
         const teamSnap = await getDocs(collection(db, 'team_members'));
-        const emailToDocId = new Map<string, string>();
+        const usersSnap = await getDocs(collection(db, 'users')).catch(() => null);
+
+        // Map UID -> email from users collection (fallback if attendance doc doesn't have email)
+        const uidToEmail = new Map<string, string>();
+        if (usersSnap) {
+          usersSnap.docs.forEach(uDoc => {
+            const uData = uDoc.data();
+            if (uData.email) {
+              uidToEmail.set(uDoc.id, uData.email.trim().toLowerCase());
+            }
+          });
+        }
+
+        // Map normalized email -> team member record
+        const emailToMember = new Map<string, { id: string; email: string; role: string }>();
         teamSnap.docs.forEach(teamDoc => {
-          if (teamDoc.data().email) emailToDocId.set(teamDoc.data().email, teamDoc.id);
-        });
-
-        // Fetch ALL attendance records across all users to bypass index requirement
-        const attendanceQuery = collectionGroup(db, 'attendance');
-        const attendanceSnap = await getDocs(attendanceQuery);
-        
-        const fetchedRecords: AttendanceRecord[] = [];
-        const foundEmails = new Set<string>();
-
-        attendanceSnap.forEach((docSnap) => {
-          const data = docSnap.data();
-          if (data.date === todayDate) {
-            const email = data.email || 'Unknown';
-            if (!emailToDocId.has(email)) return; // Hide deleted users
-
-            const hasMarked = !!data.timeString;
-            fetchedRecords.push({
-              email: email,
-              task: data.task || (hasMarked ? 'N/A' : 'Not marked yet'),
-              description: data.description || '',
-              timeString: data.timeString || '--:--',
-              status: hasMarked ? (data.status || 'Present') : 'Absent',
-              memberDocId: emailToDocId.get(email)
+          const teamData = teamDoc.data();
+          if (teamData.email) {
+            const normEmail = teamData.email.trim().toLowerCase();
+            emailToMember.set(normEmail, {
+              id: teamDoc.id,
+              email: teamData.email.trim(),
+              role: (teamData.role || '').trim()
             });
-            foundEmails.add(email);
           }
         });
 
-        // Push 'Absent' for any developer who didn't mark attendance
+        // 2. Fetch ALL attendance records across all users
+        const attendanceQuery = collectionGroup(db, 'attendance');
+        const attendanceSnap = await getDocs(attendanceQuery);
+
+        const fetchedRecords: AttendanceRecord[] = [];
+        const processedEmails = new Set<string>();
+
+        // 3. Process records matching today
+        attendanceSnap.forEach((docSnap) => {
+          const data = docSnap.data();
+          if (!isAttendanceForDate(docSnap, today)) return;
+
+          // Resolve email from data or from user UID parent path
+          const userUid = docSnap.ref.parent?.parent?.id;
+          const rawEmail = (data.email || (userUid ? uidToEmail.get(userUid) : '') || '').trim();
+          const normEmail = rawEmail.toLowerCase();
+          if (!normEmail) return;
+
+          // Look up member
+          const member = emailToMember.get(normEmail);
+          if (!member) return; // Hide deleted / non-team users
+
+          // Filter for developer role (case-insensitive)
+          const roleLower = member.role.toLowerCase();
+          if (roleLower && roleLower !== 'developer') return;
+
+          const status = getAttendanceStatus(data);
+          const timeString = getAttendanceTime(data);
+          const task = data.task || (status !== 'Absent' ? 'N/A' : 'Not marked yet');
+          const description = data.description || '';
+
+          if (processedEmails.has(normEmail)) {
+            // If already processed, upgrade to Present/Late if existing was Absent
+            const idx = fetchedRecords.findIndex(r => r.email.toLowerCase() === normEmail);
+            if (idx >= 0 && fetchedRecords[idx].status === 'Absent' && status !== 'Absent') {
+              fetchedRecords[idx] = {
+                email: member.email,
+                task,
+                description,
+                timeString,
+                status,
+                memberDocId: member.id
+              };
+            }
+            return;
+          }
+
+          fetchedRecords.push({
+            email: member.email,
+            task,
+            description,
+            timeString,
+            status,
+            memberDocId: member.id
+          });
+          processedEmails.add(normEmail);
+        });
+
+        // 4. For any active Developer who didn't mark attendance today, mark as Absent
         teamSnap.docs.forEach(teamDoc => {
           const teamData = teamDoc.data();
-          if (teamData.role === 'Developer' && teamData.email) {
-            if (!foundEmails.has(teamData.email)) {
+          const roleLower = (teamData.role || '').toString().trim().toLowerCase();
+          if (roleLower === 'developer' && teamData.email) {
+            const normEmail = teamData.email.trim().toLowerCase();
+            if (!processedEmails.has(normEmail)) {
               fetchedRecords.push({
-                email: teamData.email,
+                email: teamData.email.trim(),
                 task: 'N/A',
                 description: 'Did not mark attendance',
                 timeString: '--:--',
                 status: 'Absent',
                 memberDocId: teamDoc.id
               });
+              processedEmails.add(normEmail);
             }
           }
         });
 
         setTeamMembers(fetchedRecords);
       } catch (error: any) {
-        console.error("Error fetching team:", error);
+        console.error("Error fetching team attendance:", error);
         if (error.message?.includes('Missing or insufficient permissions')) {
-          setErrorMsg('Firestore Permission Denied: Founder needs read access to team_members collection.');
+          setErrorMsg('Firestore Permission Denied: Founder needs read access to team_members / attendance collection.');
         }
       }
     };
@@ -414,12 +472,12 @@ export default function FounderDashboard() {
           </div>
 
           <div className="pt-3 mt-3 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
-            <span>{presentCount} of {teamMembers.length} active today</span>
+            <span>{(presentCount + lateCount)} of {teamMembers.length} active today</span>
             <span className={cn(
               "px-2 py-0.5 rounded-full text-[10px] font-semibold",
-              presentCount > 0 ? "bg-green-500/10 text-green-600" : "bg-red-500/10 text-red-600"
+              absentCount === 0 && teamMembers.length > 0 ? "bg-green-500/10 text-green-600" : "bg-red-500/10 text-red-600"
             )}>
-              {presentCount === teamMembers.length && teamMembers.length > 0 ? 'All Present' : `${absentCount} Absent`}
+              {absentCount === 0 && teamMembers.length > 0 ? 'All Present' : `${absentCount} Absent`}
             </span>
           </div>
         </div>

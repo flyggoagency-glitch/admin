@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { doc, getDoc, setDoc, query, collection, where, getDocs, serverTimestamp } from 'firebase/firestore';
+import { isAttendanceForDate } from '@/lib/attendance';
 
 interface AttendanceContextType {
   hasMarkedAttendance: boolean;
@@ -67,6 +68,19 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
             }
           }
 
+          // Fallback: check all docs in user's attendance collection if ID wasn't matched directly
+          if (!docSnap.exists()) {
+            try {
+              const allAttSnap = await getDocs(collection(db, 'users', currentUser.uid, 'attendance'));
+              const todayDoc = allAttSnap.docs.find(d => isAttendanceForDate(d));
+              if (todayDoc) {
+                docSnap = todayDoc as any;
+              }
+            } catch {
+              // Ignore fallback error
+            }
+          }
+
           if (docSnap.exists()) {
             const data = docSnap.data();
             setHasMarkedAttendance(true);
@@ -99,6 +113,10 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
 
     const finalTaskName = task === 'Other' ? otherTaskName || 'Unspecified' : task;
 
+    const unpaddedDate = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+    const paddedDate = getTodayDocId();
+    const formattedDate = getTodayDateFormatted();
+
     const newData = {
       task: finalTaskName,
       description,
@@ -107,9 +125,11 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
       checkInTime: timeString,
       isLate,
       status: isLate ? 'Late' : 'Present',
-      date: getTodayDateFormatted(),
-      dateId: getTodayDocId(),
-      email: user.email || 'Unknown',
+      date: formattedDate,
+      dateId: paddedDate,
+      isoDate: paddedDate,
+      unpaddedDate,
+      email: (user.email || 'Unknown').trim().toLowerCase(),
       updatedAt: serverTimestamp()
     };
 
