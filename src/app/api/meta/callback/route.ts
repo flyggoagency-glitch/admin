@@ -6,7 +6,7 @@ import {
   fetchAccountOverallInsights,
   fetchDailyPerformanceTrends 
 } from '@/lib/meta';
-import { getMetaAppId, getMetaAppSecret } from '@/lib/meta-server';
+import { getMetaAppId, getMetaAppSecret, updateEnvLocal } from '@/lib/meta-server';
 import { getStoredMetaState, saveStoredMetaState } from '@/lib/meta-store';
 
 export const dynamic = 'force-dynamic';
@@ -17,8 +17,8 @@ export async function GET(request: Request) {
   const error = searchParams.get('error');
   const errorDescription = searchParams.get('error_description');
 
-  const host = request.headers.get('host') || 'admin.flyggo.com';
-  const proto = request.headers.get('x-forwarded-proto') || 'https';
+  const host = request.headers.get('host') || 'localhost:3000';
+  const proto = request.headers.get('x-forwarded-proto') || (host.includes('localhost') || host.includes('127.0.0.1') ? 'http' : 'https');
   const base = `${proto}://${host}`;
   const redirectUri = `${base}/api/meta/callback`;
 
@@ -74,6 +74,8 @@ export async function GET(request: Request) {
       accountName: selectedAccount.name,
       currency: selectedAccount.currency || 'INR',
     });
+
+    updateEnvLocal(appId, appSecret, undefined, accessToken, selectedAccount.id);
 
     // 4. Perform initial background sync of campaigns & insights
     try {

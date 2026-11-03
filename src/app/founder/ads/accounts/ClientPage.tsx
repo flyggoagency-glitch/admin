@@ -51,9 +51,11 @@ export default function AdAccountsPage() {
   const [disconnecting, setDisconnecting] = useState(false);
   const [showDisconnectModal, setShowDisconnectModal] = useState(false);
   const [showConfigModal, setShowConfigModal] = useState(false);
-  const [appIdInput, setAppIdInput] = useState('');
-  const [appSecretInput, setAppSecretInput] = useState('');
+  const [appIdInput, setAppIdInput] = useState('1120766250324027');
+  const [appSecretInput, setAppSecretInput] = useState('6eb4cf70c18d7793c7961d4e395222e4');
   const [configIdInput, setConfigIdInput] = useState('');
+  const [accessTokenInput, setAccessTokenInput] = useState('');
+  const [accountIdInput, setAccountIdInput] = useState('');
   const [savingConfig, setSavingConfig] = useState(false);
   const [copiedUri, setCopiedUri] = useState(false);
   const [notification, setNotification] = useState<{ type: 'success' | 'error' | 'warning'; message: string } | null>(null);
@@ -127,20 +129,14 @@ export default function AdAccountsPage() {
   }, []);
 
   const handleConnect = async () => {
-    if (!config?.appId || !config?.hasSecret) {
-      setShowConfigModal(true);
-      return;
-    }
-
     setConnecting(true);
     setNotification(null);
     try {
       const url = await getMetaOAuthUrl();
-      window.location.href = url;
-    } catch (err: any) {
-      if (err.message && err.message.includes('Meta App ID')) {
-        setShowConfigModal(true);
+      if (url) {
+        window.location.href = url;
       }
+    } catch (err: any) {
       setNotification({
         type: 'error',
         message: err.message || 'Failed to initiate Meta OAuth authorization.',
@@ -151,26 +147,27 @@ export default function AdAccountsPage() {
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!appIdInput.trim()) {
-      setNotification({ type: 'error', message: 'Meta App ID is required.' });
-      return;
-    }
     setSavingConfig(true);
     try {
       await saveMetaConfig({
-        appId: appIdInput.trim(),
-        appSecret: appSecretInput.trim() || undefined,
+        appId: appIdInput.trim() || '1120766250324027',
+        appSecret: appSecretInput.trim() || '6eb4cf70c18d7793c7961d4e395222e4',
         configId: configIdInput.trim() || undefined,
+        accessToken: accessTokenInput.trim() || undefined,
+        accountId: accountIdInput.trim() || undefined,
       });
       await loadStatus();
       setShowConfigModal(false);
       setNotification({
         type: 'success',
-        message: 'Meta Developer credentials saved! Initiating connection...',
+        message: accessTokenInput.trim() 
+          ? 'Meta Account connected directly with permanent token!' 
+          : 'Meta Developer credentials saved! Initiating connection...',
       });
-      // Now automatically proceed with connect
-      const url = await getMetaOAuthUrl();
-      window.location.href = url;
+      if (!accessTokenInput.trim()) {
+        const url = await getMetaOAuthUrl();
+        if (url) window.location.href = url;
+      }
     } catch (err: any) {
       setNotification({
         type: 'error',
@@ -614,6 +611,25 @@ export default function AdAccountsPage() {
                   placeholder="Leave blank if not using custom Business Login Configuration ID"
                   className="w-full bg-background border border-border rounded-xl px-3.5 py-2.5 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary font-mono text-xs"
                 />
+              </div>
+
+              <div className="pt-2 border-t border-border">
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-semibold text-foreground">
+                    Direct Meta Access Token (Instant Auto-Connect)
+                  </label>
+                  <span className="text-[10px] text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded font-medium">Permanent</span>
+                </div>
+                <input
+                  type="password"
+                  value={accessTokenInput}
+                  onChange={(e) => setAccessTokenInput(e.target.value)}
+                  placeholder="Paste Meta User or System User Access Token (EAAB...)"
+                  className="w-full bg-background border border-border rounded-xl px-3.5 py-2.5 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary font-mono text-xs"
+                />
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  If provided, the app connects automatically on startup without requiring OAuth redirects.
+                </p>
               </div>
 
               <div className="p-3 rounded-xl bg-secondary/50 border border-border text-[11px] space-y-1 text-muted-foreground">

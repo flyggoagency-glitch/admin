@@ -4,12 +4,17 @@
  * Safe to import from both Client Components and Server Routes.
  */
 
+export const DEFAULT_META_APP_ID = '1120766250324027';
+export const DEFAULT_META_APP_SECRET = '6eb4cf70c18d7793c7961d4e395222e4';
+export const DEFAULT_META_GRAPH_VERSION = 'v21.0';
+export const DEFAULT_META_SCOPES = 'ads_read,read_insights';
+
 export function getMetaAppId(): string {
-  return process.env.META_APP_ID || process.env.NEXT_PUBLIC_META_APP_ID || '';
+  return process.env.META_APP_ID || process.env.NEXT_PUBLIC_META_APP_ID || DEFAULT_META_APP_ID;
 }
 
 export function getMetaAppSecret(): string {
-  return process.env.META_APP_SECRET || '';
+  return process.env.META_APP_SECRET || DEFAULT_META_APP_SECRET;
 }
 
 export function getMetaConfigId(): string {
@@ -17,18 +22,18 @@ export function getMetaConfigId(): string {
 }
 
 export function getMetaGraphApiVersion(): string {
-  return process.env.META_GRAPH_API_VERSION || 'v21.0';
+  return process.env.META_GRAPH_API_VERSION || DEFAULT_META_GRAPH_VERSION;
 }
 
 export function getAppUrl(): string {
   return process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
 }
 
-export const META_GRAPH_API_VERSION = process.env.META_GRAPH_API_VERSION || 'v21.0';
-export const META_APP_ID = process.env.META_APP_ID || process.env.NEXT_PUBLIC_META_APP_ID || '';
-export const META_APP_SECRET = process.env.META_APP_SECRET || '';
+export const META_GRAPH_API_VERSION = process.env.META_GRAPH_API_VERSION || DEFAULT_META_GRAPH_VERSION;
+export const META_APP_ID = process.env.META_APP_ID || process.env.NEXT_PUBLIC_META_APP_ID || DEFAULT_META_APP_ID;
+export const META_APP_SECRET = process.env.META_APP_SECRET || DEFAULT_META_APP_SECRET;
 export const META_CONFIG_ID = process.env.META_CONFIG_ID || '';
-export const APP_URL = process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || 'https://admin.flyggo.com';
+export const APP_URL = process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || 'http://localhost:3000';
 
 export interface MetaAdAccount {
   id: string; // e.g. "act_123456789"
@@ -74,6 +79,7 @@ export interface MetaInsightData {
   results: number; // leads, purchases, or conversions
   cost_per_result: number;
   chatsStarted?: number; // messaging conversations started (WhatsApp, Messenger, Instagram)
+  cost_per_chat?: number; // spend / chatsStarted or cost per messaging conversation
   date_start?: string;
   date_stop?: string;
 }
@@ -88,6 +94,7 @@ export interface MetaDailyTrend {
   cpc: number;
   results: number;
   chatsStarted?: number;
+  cost_per_chat?: number;
 }
 
 export interface MetaIntegrationConfig {
@@ -128,8 +135,8 @@ export function buildMetaOAuthUrl(
   if (configId) {
     params.set('config_id', configId);
   } else {
-    // Official Marketing API read permission (includes Ads Insights)
-    const scopes = process.env.META_SCOPES || 'ads_read';
+    // Official Marketing API permissions
+    const scopes = process.env.META_SCOPES || DEFAULT_META_SCOPES;
     params.set('scope', scopes);
   }
 
@@ -281,11 +288,12 @@ export function parseInsightRow(row: any): MetaInsightData {
   // Compute messaging conversations / chats started (WhatsApp, Messenger, Instagram Direct)
   let chatsStarted = 0;
   if (Array.isArray(row.actions)) {
+    // Specific messaging conversion action types per Meta Marketing API specs
     const messagingActions = [
       'onsite_conversion.messaging_conversation_started_7d',
-      'onsite_conversion.messaging_first_reply',
       'onsite_conversion.total_messaging_connection',
       'messaging_conversation_started_7d',
+      'onsite_conversion.messaging_first_reply',
       'onsite_conversion.messaging_user_depth_2_message_send',
       'contact_total',
       'contact'
@@ -294,6 +302,26 @@ export function parseInsightRow(row: any): MetaInsightData {
       const match = row.actions.find((a: any) => a.action_type === actionType);
       if (match && parseInt(match.value, 10) > 0) {
         chatsStarted = parseInt(match.value, 10);
+        break;
+      }
+    }
+  }
+
+  // Cost per chat calculation: Today's Spend / No. of Chats Started Today
+  let cost_per_chat = 0;
+  if (chatsStarted > 0 && spend > 0) {
+    cost_per_chat = parseFloat((spend / chatsStarted).toFixed(2));
+  } else if (Array.isArray(row.cost_per_action_type)) {
+    const messagingCostActions = [
+      'onsite_conversion.messaging_conversation_started_7d',
+      'onsite_conversion.total_messaging_connection',
+      'messaging_conversation_started_7d',
+      'onsite_conversion.messaging_first_reply',
+    ];
+    for (const actionType of messagingCostActions) {
+      const match = row.cost_per_action_type.find((a: any) => a.action_type === actionType);
+      if (match && parseFloat(match.value) > 0) {
+        cost_per_chat = parseFloat(parseFloat(match.value).toFixed(2));
         break;
       }
     }
@@ -334,6 +362,7 @@ export function parseInsightRow(row: any): MetaInsightData {
     results,
     cost_per_result,
     chatsStarted,
+    cost_per_chat,
     date_start: row.date_start,
     date_stop: row.date_stop,
   };
@@ -501,6 +530,85 @@ export function parseMetaAmount(amountRaw?: string | number | null): number {
 
 export const parseWalletBalance = parseMetaAmount;
 
+export interface MetaBalanceInfo {
+  availableBalance: number;
+  isPrepay: boolean;
+  currency: string;
+  displayString?: string;
+  spendCap?: number;
+  amountSpent?: number;
+  balanceType: 'prepaid' | 'credit_line' | 'standard';
+  statusText: string;
+}
+
+/**
+ * Extracts comprehensive available balance details for both Prepaid and Postpaid/Credit accounts
+ */
+export function getAccountBalanceInfo(account?: any): MetaBalanceInfo {
+  const currency = account?.currency || 'INR';
+  const isPrepay = account?.is_prepay_account ?? true;
+  let availableBalance = 0;
+  let balanceType: 'prepaid' | 'credit_line' | 'standard' = isPrepay ? 'prepaid' : 'credit_line';
+  let statusText = isPrepay ? 'Prepaid Wallet' : 'Credit Line';
+
+  if (!account) {
+    return {
+      availableBalance: 0,
+      isPrepay: true,
+      currency,
+      balanceType: 'prepaid',
+      statusText: 'No account selected',
+    };
+  }
+
+  // 1. Primary: Extract from official funding_source_details.display_string
+  const displayString = account.funding_source_details?.display_string;
+  if (displayString) {
+    const match = displayString.match(/([0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?)/);
+    if (match) {
+      const cleaned = match[1].replace(/,/g, '');
+      const parsed = parseFloat(cleaned);
+      if (!isNaN(parsed)) {
+        availableBalance = parsed;
+        statusText = 'Prepaid Ad Funds';
+      }
+    }
+  }
+
+  // 2. Prepay balance field if provided by Meta (in cents/paise)
+  if (availableBalance === 0 && account.balance !== undefined && account.balance !== null) {
+    const rawBal = typeof account.balance === 'string' ? parseFloat(account.balance) : account.balance;
+    if (!isNaN(rawBal) && rawBal !== 0) {
+      availableBalance = parseFloat((Math.abs(rawBal) / 100).toFixed(2));
+      statusText = 'Prepaid Balance';
+    }
+  }
+
+  // 3. For prepay or credit accounts: spend_cap - amount_spent
+  const spendCap = account.spend_cap ? parseFloat(account.spend_cap) / 100 : undefined;
+  const amountSpent = account.amount_spent ? parseFloat(account.amount_spent) / 100 : undefined;
+
+  if (availableBalance === 0 && spendCap !== undefined && amountSpent !== undefined) {
+    const remaining = spendCap - amountSpent;
+    if (remaining >= 0) {
+      availableBalance = parseFloat(remaining.toFixed(2));
+      balanceType = isPrepay ? 'prepaid' : 'credit_line';
+      statusText = isPrepay ? 'Remaining Prepaid' : 'Credit Line Remaining';
+    }
+  }
+
+  return {
+    availableBalance,
+    isPrepay,
+    currency,
+    displayString,
+    spendCap,
+    amountSpent,
+    balanceType,
+    statusText,
+  };
+}
+
 /**
  * Extracts real available wallet/prepaid balance from Meta Ad Account
  * Accurately parses funding_source_details.display_string (e.g. "Available balance (₹5.43 INR)")
@@ -508,28 +616,5 @@ export const parseWalletBalance = parseMetaAmount;
  */
 export function extractWalletBalance(account?: any): number {
   if (!account) return 0;
-
-  // 1. Primary: Extract from official funding_source_details.display_string
-  const displayString = account.funding_source_details?.display_string;
-  if (displayString) {
-    // Matches e.g. "Available balance (₹5.43 INR)" or "(5.43)"
-    const match = displayString.match(/([0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?)/);
-    if (match) {
-      const cleaned = match[1].replace(/,/g, '');
-      const parsed = parseFloat(cleaned);
-      if (!isNaN(parsed)) return parsed;
-    }
-  }
-
-  // 2. Secondary fallback for prepay account: spend_cap - amount_spent
-  if (account.is_prepay_account && account.spend_cap && account.amount_spent) {
-    const cap = parseFloat(account.spend_cap) / 100;
-    const spent = parseFloat(account.amount_spent) / 100;
-    const remaining = cap - spent;
-    if (remaining >= 0) {
-      return parseFloat(remaining.toFixed(2));
-    }
-  }
-
-  return 0;
+  return getAccountBalanceInfo(account).availableBalance;
 }

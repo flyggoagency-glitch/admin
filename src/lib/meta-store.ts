@@ -47,13 +47,34 @@ let inMemoryStore: StoredMetaState = {
   autoSyncEnabled: true,
   autoSyncIntervalMinutes: 60,
   sharedPortals: {},
+  appId: '1120766250324027',
+  appSecret: '6eb4cf70c18d7793c7961d4e395222e4',
 };
 
-// Try loading local file store if present
+// 1. Try loading environment variables
+if (process.env.META_ACCESS_TOKEN) {
+  inMemoryStore.accessToken = process.env.META_ACCESS_TOKEN.trim();
+  inMemoryStore.connected = true;
+  inMemoryStore.status = 'connected';
+  if (process.env.META_AD_ACCOUNT_ID) {
+    inMemoryStore.selectedAccountId = process.env.META_AD_ACCOUNT_ID.trim();
+  }
+}
+
+// 2. Try loading local file store if present
 try {
-  if (fs.existsSync(LOCAL_STORE_FILE)) {
+  if (typeof fs !== 'undefined' && typeof fs.existsSync === 'function' && fs.existsSync(LOCAL_STORE_FILE)) {
     const raw = fs.readFileSync(LOCAL_STORE_FILE, 'utf-8');
-    inMemoryStore = { ...inMemoryStore, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    if (parsed) {
+      inMemoryStore = { 
+        ...inMemoryStore, 
+        ...parsed,
+        // Retain connection if saved token exists
+        connected: Boolean(parsed.connected && parsed.accessToken) || Boolean(process.env.META_ACCESS_TOKEN),
+        status: (parsed.connected && parsed.accessToken) || process.env.META_ACCESS_TOKEN ? 'connected' : inMemoryStore.status
+      };
+    }
   }
 } catch {
   // Ignore fallback
@@ -61,7 +82,9 @@ try {
 
 function persistLocalFile(state: StoredMetaState) {
   try {
-    fs.writeFileSync(LOCAL_STORE_FILE, JSON.stringify(state, null, 2), 'utf-8');
+    if (typeof fs !== 'undefined' && typeof fs.writeFileSync === 'function') {
+      fs.writeFileSync(LOCAL_STORE_FILE, JSON.stringify(state, null, 2), 'utf-8');
+    }
   } catch {
     // Ignore in read-only environments
   }
@@ -129,20 +152,76 @@ function fromFirestoreFields(fields: Record<string, any>): Record<string, any> {
  * Loads the current Meta integration state
  */
 export async function getStoredMetaState(): Promise<StoredMetaState> {
+  // 1. Check if token or account ID is provided in process.env
+  const envToken = process.env.META_ACCESS_TOKEN;
+  const envAccountId = process.env.META_AD_ACCOUNT_ID;
+
+  if (envToken && (!inMemoryStore.connected || !inMemoryStore.accessToken)) {
+    inMemoryStore.connected = true;
+    inMemoryStore.status = 'connected';
+    inMemoryStore.accessToken = envToken.trim();
+    if (envAccountId && !inMemoryStore.selectedAccountId) {
+      inMemoryStore.selectedAccountId = envAccountId.trim();
+    }
+  }
+
+  // 2. Try loading from local file if present and not connected
+  if (!inMemoryStore.connected || !inMemoryStore.accessToken) {
+    try {
+      if (typeof fs !== 'undefined' && typeof fs.existsSync === 'function' && fs.existsSync(LOCAL_STORE_FILE)) {
+        const raw = fs.readFileSync(LOCAL_STORE_FILE, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.accessToken) {
+          inMemoryStore = {
+            ...inMemoryStore,
+            ...parsed,
+            connected: true,
+            status: 'connected',
+          };
+        }
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  // 3. Try Firestore remote document
   try {
     const res = await fetch(`${FIRESTORE_BASE}/meta_integration/current`);
     if (res.ok) {
       const data = await res.json();
       if (data && data.fields) {
         const decoded = fromFirestoreFields(data.fields) as StoredMetaState;
-        inMemoryStore = { ...inMemoryStore, ...decoded };
-        persistLocalFile(inMemoryStore);
-        return inMemoryStore;
+        if (decoded && (decoded.accessToken || decoded.connected)) {
+          inMemoryStore = { ...inMemoryStore, ...decoded };
+          persistLocalFile(inMemoryStore);
+        }
       }
     }
   } catch (err) {
     // Fall back to memory/local file store
   }
+
+  // 4. Auto-fetch ad accounts if connected with token but accounts list is empty
+  if (inMemoryStore.connected && inMemoryStore.accessToken && (!inMemoryStore.adAccounts || inMemoryStore.adAccounts.length === 0)) {
+    try {
+      const { fetchAccessibleAdAccounts } = await import('./meta');
+      const accounts = await fetchAccessibleAdAccounts(inMemoryStore.accessToken);
+      if (accounts && accounts.length > 0) {
+        inMemoryStore.adAccounts = accounts;
+        if (!inMemoryStore.selectedAccountId) {
+          const selected = accounts.find(a => a.account_status === 1) || accounts[0];
+          inMemoryStore.selectedAccountId = selected.id;
+          inMemoryStore.accountName = selected.name;
+          inMemoryStore.currency = selected.currency || 'INR';
+        }
+        persistLocalFile(inMemoryStore);
+      }
+    } catch (e: any) {
+      console.warn('Auto-loading Meta ad accounts:', e.message);
+    }
+  }
+
   return inMemoryStore;
 }
 
@@ -155,6 +234,16 @@ export async function saveStoredMetaState(updates: Partial<StoredMetaState>): Pr
     ...updates,
   };
   persistLocalFile(inMemoryStore);
+
+  // If token or accountId is being updated, sync to .env.local for automatic permanent persistence
+  if (updates.accessToken || updates.selectedAccountId) {
+    try {
+      const { updateEnvLocal } = await import('./meta-server');
+      updateEnvLocal(undefined, undefined, undefined, updates.accessToken, updates.selectedAccountId);
+    } catch {
+      // Ignore
+    }
+  }
 
   try {
     const fields = toFirestoreFields(inMemoryStore);
@@ -186,8 +275,17 @@ export async function clearStoredMetaState(): Promise<void> {
     cachedCampaigns: [],
     cachedOverview: undefined,
     cachedDailyTrends: [],
+    appId: '1120766250324027',
+    appSecret: '6eb4cf70c18d7793c7961d4e395222e4',
   };
   persistLocalFile(inMemoryStore);
+
+  try {
+    const { updateEnvLocal } = await import('./meta-server');
+    updateEnvLocal(undefined, undefined, undefined, '', '');
+  } catch {
+    // Ignore
+  }
 
   try {
     const fields = toFirestoreFields(inMemoryStore);

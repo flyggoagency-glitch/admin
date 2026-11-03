@@ -4,7 +4,8 @@ import {
   fetchCampaignsWithInsights, 
   fetchAccountOverallInsights, 
   fetchDailyPerformanceTrends,
-  extractWalletBalance 
+  extractWalletBalance,
+  getAccountBalanceInfo
 } from '@/lib/meta';
 
 export const dynamic = 'force-dynamic';
@@ -38,7 +39,8 @@ export async function GET() {
       ...liveAccountDetails,
     } : selectedAccount;
 
-    const walletBalance = extractWalletBalance(mergedAccount);
+    const balanceInfo = getAccountBalanceInfo(mergedAccount);
+    const walletBalance = balanceInfo.availableBalance;
 
     // Check if token has expired
     const isExpired = state.tokenExpiresAt ? Date.now() > state.tokenExpiresAt : false;
@@ -51,6 +53,7 @@ export async function GET() {
       selectedAccountId: state.selectedAccountId,
       selectedAccount: mergedAccount,
       walletBalance,
+      balanceInfo,
       currency: mergedAccount?.currency || state.currency || 'INR',
       status: currentStatus,
       lastError: state.lastError,

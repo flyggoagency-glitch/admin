@@ -21,8 +21,8 @@ export async function GET(request: Request) {
       );
     }
 
-    const host = request.headers.get('host') || 'admin.flyggo.com';
-    const proto = request.headers.get('x-forwarded-proto') || 'https';
+    const host = request.headers.get('host') || 'localhost:3000';
+    const proto = request.headers.get('x-forwarded-proto') || (host.includes('localhost') || host.includes('127.0.0.1') ? 'http' : 'https');
     const base = `${proto}://${host}`;
     
     // Valid OAuth Redirect URI registered in Meta Developer Dashboard

@@ -25,13 +25,13 @@ export function getMetaAppId(): string {
   if (process.env.META_APP_ID) return process.env.META_APP_ID;
   if (process.env.NEXT_PUBLIC_META_APP_ID) return process.env.NEXT_PUBLIC_META_APP_ID;
   const local = readLocalCredentials();
-  return local.appId || '';
+  return local.appId || '1120766250324027';
 }
 
 export function getMetaAppSecret(): string {
   if (process.env.META_APP_SECRET) return process.env.META_APP_SECRET;
   const local = readLocalCredentials();
-  return local.appSecret || '';
+  return local.appSecret || '6eb4cf70c18d7793c7961d4e395222e4';
 }
 
 export function getMetaConfigId(): string {
@@ -63,7 +63,13 @@ export function saveMetaCredentials(appId: string, appSecret?: string, configId?
   }
 }
 
-export function updateEnvLocal(appId: string, appSecret?: string, configId?: string) {
+export function updateEnvLocal(
+  appId?: string, 
+  appSecret?: string, 
+  configId?: string,
+  accessToken?: string,
+  accountId?: string
+) {
   try {
     const envPath = path.join(process.cwd(), '.env.local');
     let content = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf-8') : '';
@@ -79,8 +85,17 @@ export function updateEnvLocal(appId: string, appSecret?: string, configId?: str
     if (appId) content = replaceOrAppend(content, 'META_APP_ID', appId.trim());
     if (appSecret) content = replaceOrAppend(content, 'META_APP_SECRET', appSecret.trim());
     if (configId !== undefined) content = replaceOrAppend(content, 'META_CONFIG_ID', configId.trim());
+    if (accessToken) content = replaceOrAppend(content, 'META_ACCESS_TOKEN', accessToken.trim());
+    if (accountId) content = replaceOrAppend(content, 'META_AD_ACCOUNT_ID', accountId.trim());
 
     fs.writeFileSync(envPath, content.trim() + '\n', 'utf-8');
+
+    // Update in-memory process.env immediately
+    if (appId) process.env.META_APP_ID = appId.trim();
+    if (appSecret) process.env.META_APP_SECRET = appSecret.trim();
+    if (configId !== undefined) process.env.META_CONFIG_ID = configId.trim();
+    if (accessToken) process.env.META_ACCESS_TOKEN = accessToken.trim();
+    if (accountId) process.env.META_AD_ACCOUNT_ID = accountId.trim();
   } catch {
     // Ignore in read-only filesystems
   }

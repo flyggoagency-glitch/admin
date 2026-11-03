@@ -42,6 +42,16 @@ export interface MetaStatusResponse {
   } | null;
   currency: string;
   walletBalance?: number;
+  balanceInfo?: {
+    availableBalance: number;
+    isPrepay: boolean;
+    currency: string;
+    displayString?: string;
+    spendCap?: number;
+    amountSpent?: number;
+    balanceType: 'prepaid' | 'credit_line' | 'standard';
+    statusText: string;
+  };
   status: 'connected' | 'disconnected' | 'expired' | 'error';
   lastError?: string | null;
   adAccounts: Array<{
@@ -67,6 +77,19 @@ export interface MetaStatusResponse {
 export interface MetaDataResponse {
   connected: boolean;
   currency: string;
+  walletBalance?: number;
+  balanceInfo?: {
+    availableBalance: number;
+    isPrepay: boolean;
+    currency: string;
+    displayString?: string;
+    spendCap?: number;
+    amountSpent?: number;
+    balanceType: 'prepaid' | 'credit_line' | 'standard';
+    statusText: string;
+  };
+  selectedAccountId?: string | null;
+  selectedAccount?: any;
   lastSyncedAt?: number | null;
   overview: {
     spend: number;
@@ -78,6 +101,8 @@ export interface MetaDataResponse {
     cpm: number;
     results: number;
     cost_per_result: number;
+    chatsStarted?: number;
+    cost_per_chat?: number;
   };
   campaigns: Array<{
     id: string;
@@ -99,6 +124,8 @@ export interface MetaDataResponse {
       cpm: number;
       results: number;
       cost_per_result: number;
+      chatsStarted?: number;
+      cost_per_chat?: number;
     };
   }>;
   dailyTrends: Array<{
@@ -110,6 +137,8 @@ export interface MetaDataResponse {
     ctr: number;
     cpc: number;
     results: number;
+    chatsStarted?: number;
+    cost_per_chat?: number;
   }>;
 }
 
@@ -197,7 +226,13 @@ export async function fetchMetaConfig(): Promise<MetaConfigResponse> {
   return res.json();
 }
 
-export async function saveMetaConfig(config: { appId: string; appSecret?: string; configId?: string }): Promise<any> {
+export async function saveMetaConfig(config: { 
+  appId?: string; 
+  appSecret?: string; 
+  configId?: string;
+  accessToken?: string;
+  accountId?: string;
+}): Promise<any> {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/meta/config', {
     method: 'POST',
