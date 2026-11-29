@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { db, auth } from '@/lib/firebase';
-import { collection, query, onSnapshot, doc, updateDoc, serverTimestamp, addDoc, deleteDoc } from 'firebase/firestore';
+import { collection, query, onSnapshot, doc, updateDoc, serverTimestamp, addDoc, deleteDoc, getDocs } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
-import { Check, X, Loader2, PhoneCall, RefreshCw, Trash2 } from 'lucide-react';
+import { Check, X, Loader2, PhoneCall, RefreshCw, Trash2, BarChart3, TrendingUp } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useModal } from '@/components/CustomModalProvider';
 
@@ -17,6 +18,7 @@ interface Lead {
   followUpDate?: string;
   createdBy: string;
   createdAt: any;
+  completedAt?: any;
 }
 
 export default function FounderTelecallerPage() {
@@ -28,12 +30,25 @@ export default function FounderTelecallerPage() {
 
   const [selectedTelecaller, setSelectedTelecaller] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<string>('active');
+  const [showStatistics, setShowStatistics] = useState<boolean>(false);
+  const [statsPeriod, setStatsPeriod] = useState<'daily' | 'monthly'>('daily');
+  const [registeredTelecallers, setRegisteredTelecallers] = useState<string[]>([]);
 
   useEffect(() => {
     setLoading(true);
     const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       if (!user) return;
       
+      getDocs(collection(db, 'team_members'))
+        .then((teamSnap) => {
+          const emails = teamSnap.docs
+            .map((d) => d.data())
+            .filter((d) => (d.role || '').trim().toLowerCase() === 'telecaller' && d.email)
+            .map((d) => String(d.email).trim());
+          setRegisteredTelecallers(emails);
+        })
+        .catch(() => {});
+
       const q = query(collection(db, 'leads'));
       
       const unsubscribeLeads = onSnapshot(q, (snapshot) => {
@@ -137,13 +152,82 @@ export default function FounderTelecallerPage() {
   };
 
   // Compute unique telecallers for the filter dropdown
-  const telecallers = Array.from(new Set(leads.map(l => l.createdBy).filter(Boolean)));
+  const telecallers = Array.from(
+    new Set([...registeredTelecallers, ...leads.map(l => l.createdBy)].filter(Boolean))
+  );
 
   const filteredLeads = selectedTelecaller === 'all' 
     ? leads 
     : leads.filter(l => l.createdBy === selectedTelecaller);
 
   const pendingLeads = filteredLeads.filter(l => l.status === 'Pending Conversion');
+
+  const conversionStats = useMemo(() => {
+    const toDateObj = (ts: any): Date | null => {
+      if (!ts) return null;
+      if (typeof ts.toDate === 'function') return ts.toDate();
+      if (typeof ts.seconds === 'number') return new Date(ts.seconds * 1000);
+      const d = new Date(ts);
+      return Number.isNaN(d.getTime()) ? null : d;
+    };
+
+    const totalLeadsCount = filteredLeads.length;
+    const convertedLeads = filteredLeads.filter(l => l.status === 'Converted');
+    const convertedCount = convertedLeads.length;
+    const overallRate = totalLeadsCount > 0 ? Math.round((convertedCount / totalLeadsCount) * 100) : 0;
+
+    const now = new Date();
+    const chartData: { label: string; rate: number; converted: number; total: number }[] = [];
+
+    if (statsPeriod === 'daily') {
+      for (let i = 13; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+        const dayTotal = filteredLeads.filter(l => {
+          const cd = toDateObj(l.createdAt);
+          return cd && cd.getFullYear() === d.getFullYear() && cd.getMonth() === d.getMonth() && cd.getDate() === d.getDate();
+        }).length;
+        const dayConverted = convertedLeads.filter(l => {
+          const cd = toDateObj(l.completedAt) || toDateObj(l.createdAt);
+          return cd && cd.getFullYear() === d.getFullYear() && cd.getMonth() === d.getMonth() && cd.getDate() === d.getDate();
+        }).length;
+        const denom = Math.max(dayTotal, dayConverted);
+        const rate = denom > 0 ? Math.round((dayConverted / denom) * 100) : 0;
+        chartData.push({
+          label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+          rate,
+          converted: dayConverted,
+          total: dayTotal
+        });
+      }
+    } else {
+      for (let i = 11; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const monthTotal = filteredLeads.filter(l => {
+          const cd = toDateObj(l.createdAt);
+          return cd && cd.getFullYear() === d.getFullYear() && cd.getMonth() === d.getMonth();
+        }).length;
+        const monthConverted = convertedLeads.filter(l => {
+          const cd = toDateObj(l.completedAt) || toDateObj(l.createdAt);
+          return cd && cd.getFullYear() === d.getFullYear() && cd.getMonth() === d.getMonth();
+        }).length;
+        const denom = Math.max(monthTotal, monthConverted);
+        const rate = denom > 0 ? Math.round((monthConverted / denom) * 100) : 0;
+        chartData.push({
+          label: d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }),
+          rate,
+          converted: monthConverted,
+          total: monthTotal
+        });
+      }
+    }
+
+    return {
+      totalLeadsCount,
+      convertedCount,
+      overallRate,
+      chartData
+    };
+  }, [filteredLeads, statsPeriod]);
   let otherLeads = filteredLeads.filter(l => l.status !== 'Pending Conversion');
 
   // Apply status filter for the main tracker
@@ -169,7 +253,19 @@ export default function FounderTelecallerPage() {
             Monitor telecaller leads and manage conversion approvals.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setShowStatistics(prev => !prev)}
+            className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors border cursor-pointer ${
+              showStatistics
+                ? 'bg-primary text-primary-foreground border-primary'
+                : 'bg-secondary text-secondary-foreground border-border hover:bg-secondary/80'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" />
+            Statistics
+          </button>
           <select
             value={selectedTelecaller}
             onChange={(e) => setSelectedTelecaller(e.target.value)}
@@ -190,6 +286,137 @@ export default function FounderTelecallerPage() {
           </button>
         </div>
       </div>
+
+      <AnimatePresence>
+        {showStatistics && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="overflow-hidden"
+          >
+            <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-6">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+                    <TrendingUp className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                    Conversion Rate Statistics
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {statsPeriod === 'daily' ? 'Daily conversion rate over the last 14 days' : 'Monthly conversion rate over the last 12 months'}
+                    {selectedTelecaller !== 'all' ? ` • ${selectedTelecaller}` : ' • All Telecallers'}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3 flex-wrap">
+                  <select
+                    value={selectedTelecaller}
+                    onChange={(e) => setSelectedTelecaller(e.target.value)}
+                    className="px-3 py-1.5 bg-background border border-border rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    <option value="all">All Telecallers</option>
+                    {telecallers.map(t => (
+                      <option key={t} value={t}>{t}</option>
+                    ))}
+                  </select>
+
+                  <div className="flex items-center bg-secondary/70 p-1 rounded-lg border border-border">
+                    <button
+                      type="button"
+                      onClick={() => setStatsPeriod('daily')}
+                      className={`px-3 py-1 text-xs font-medium rounded-md transition-all cursor-pointer ${
+                        statsPeriod === 'daily'
+                          ? 'bg-background text-foreground shadow-xs font-semibold'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      Daily
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStatsPeriod('monthly')}
+                      className={`px-3 py-1 text-xs font-medium rounded-md transition-all cursor-pointer ${
+                        statsPeriod === 'monthly'
+                          ? 'bg-background text-foreground shadow-xs font-semibold'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      Monthly
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="bg-secondary/40 border border-border rounded-lg p-3.5">
+                  <div className="text-xs text-muted-foreground font-medium">Total Leads</div>
+                  <div className="text-2xl font-bold text-foreground mt-0.5">{conversionStats.totalLeadsCount}</div>
+                </div>
+                <div className="bg-secondary/40 border border-border rounded-lg p-3.5">
+                  <div className="text-xs text-muted-foreground font-medium">Converted Leads</div>
+                  <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">{conversionStats.convertedCount}</div>
+                </div>
+                <div className="bg-secondary/40 border border-border rounded-lg p-3.5">
+                  <div className="text-xs text-muted-foreground font-medium">Overall Conversion Rate</div>
+                  <div className="text-2xl font-bold text-purple-600 dark:text-purple-400 mt-0.5">{conversionStats.overallRate}%</div>
+                </div>
+              </div>
+
+              <div className="h-[260px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={conversionStats.chartData} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="conversionRateGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#9333ea" stopOpacity={0.25} />
+                        <stop offset="95%" stopColor="#9333ea" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      domain={[0, 100]}
+                      unit="%"
+                      tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      content={({ active, payload, label }) => {
+                        if (!active || !payload?.length) return null;
+                        const point = payload[0].payload as { label: string; rate: number; converted: number; total: number };
+                        return (
+                          <div className="bg-popover text-popover-foreground border border-border rounded-lg px-3 py-2 shadow-md text-xs space-y-1">
+                            <div className="font-semibold text-foreground">{label}</div>
+                            <div className="text-purple-600 dark:text-purple-400 font-medium">
+                              Conversion Rate: {point.rate}%
+                            </div>
+                            <div className="text-muted-foreground">
+                              Converted: {point.converted} / {point.total} leads
+                            </div>
+                          </div>
+                        );
+                      }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="rate"
+                      stroke="#9333ea"
+                      strokeWidth={2.5}
+                      fillOpacity={1}
+                      fill="url(#conversionRateGrad)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {loading ? (
         <div className="bg-card border border-border rounded-xl p-8 flex justify-center">
