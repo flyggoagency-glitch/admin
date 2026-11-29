@@ -20,6 +20,8 @@ import { isAttendanceForDate, getAttendanceStatus, getAttendanceTime } from '@/l
 
 interface AttendanceRecord {
   email: string;
+  name?: string;
+  role?: string;
   task: string;
   description: string;
   timeString: string;
@@ -30,6 +32,7 @@ interface AttendanceRecord {
 export default function FounderDashboard() {
   const { showAlert, showConfirm } = useModal();
   const [teamMembers, setTeamMembers] = useState<AttendanceRecord[]>([]);
+  const [standupRoleFilter, setStandupRoleFilter] = useState<'All' | 'Developer' | 'Telecaller'>('All');
   const [recentProjects, setRecentProjects] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   
@@ -88,7 +91,7 @@ export default function FounderDashboard() {
         }
 
         // Map normalized email -> team member record
-        const emailToMember = new Map<string, { id: string; email: string; role: string }>();
+        const emailToMember = new Map<string, { id: string; email: string; name?: string; role: string; status?: string }>();
         teamSnap.docs.forEach(teamDoc => {
           const teamData = teamDoc.data();
           if (teamData.email) {
@@ -96,10 +99,21 @@ export default function FounderDashboard() {
             emailToMember.set(normEmail, {
               id: teamDoc.id,
               email: teamData.email.trim(),
-              role: (teamData.role || '').trim()
+              name: (teamData.name || teamData.displayName || '').trim(),
+              role: (teamData.role || '').trim(),
+              status: (teamData.status || 'Active').trim()
             });
           }
         });
+
+        // Helper to check if role should be tracked on attendance standup
+        const isTrackedMember = (role: string, status: string = 'Active') => {
+          const r = (role || '').trim().toLowerCase();
+          const s = (status || '').trim().toLowerCase();
+          if (s === 'suspended' || s === 'blocked' || s === 'inactive') return false;
+          // Track Developers, Telecallers, and any active non-founder team roles
+          return r === 'developer' || r === 'telecaller' || (r !== 'founder' && r !== 'admin' && r !== '');
+        };
 
         // 2. Fetch ALL attendance records across all users
         const attendanceQuery = collectionGroup(db, 'attendance');
@@ -123,13 +137,13 @@ export default function FounderDashboard() {
           const member = emailToMember.get(normEmail);
           if (!member) return; // Hide deleted / non-team users
 
-          // Filter for developer role (case-insensitive)
-          const roleLower = member.role.toLowerCase();
-          if (roleLower && roleLower !== 'developer') return;
+          // Check if tracked role
+          if (!isTrackedMember(member.role, member.status)) return;
 
           const status = getAttendanceStatus(data);
           const timeString = getAttendanceTime(data);
-          const task = data.task || (status !== 'Absent' ? 'N/A' : 'Not marked yet');
+          const defaultTask = member.role.toLowerCase() === 'telecaller' ? 'Telecalling Follow-ups' : 'N/A';
+          const task = data.task || (status !== 'Absent' ? defaultTask : 'Not marked yet');
           const description = data.description || '';
 
           if (processedEmails.has(normEmail)) {
@@ -138,6 +152,8 @@ export default function FounderDashboard() {
             if (idx >= 0 && fetchedRecords[idx].status === 'Absent' && status !== 'Absent') {
               fetchedRecords[idx] = {
                 email: member.email,
+                name: member.name,
+                role: member.role || 'Member',
                 task,
                 description,
                 timeString,
@@ -150,6 +166,8 @@ export default function FounderDashboard() {
 
           fetchedRecords.push({
             email: member.email,
+            name: member.name,
+            role: member.role || 'Member',
             task,
             description,
             timeString,
@@ -159,15 +177,18 @@ export default function FounderDashboard() {
           processedEmails.add(normEmail);
         });
 
-        // 4. For any active Developer who didn't mark attendance today, mark as Absent
+        // 4. For any active Developer / Telecaller who didn't mark attendance today, mark as Absent
         teamSnap.docs.forEach(teamDoc => {
           const teamData = teamDoc.data();
-          const roleLower = (teamData.role || '').toString().trim().toLowerCase();
-          if (roleLower === 'developer' && teamData.email) {
+          const role = (teamData.role || '').toString().trim();
+          const memberStatus = (teamData.status || 'Active').toString().trim();
+          if (teamData.email && isTrackedMember(role, memberStatus)) {
             const normEmail = teamData.email.trim().toLowerCase();
             if (!processedEmails.has(normEmail)) {
               fetchedRecords.push({
                 email: teamData.email.trim(),
+                name: (teamData.name || teamData.displayName || '').trim(),
+                role: role || 'Member',
                 task: 'N/A',
                 description: 'Did not mark attendance',
                 timeString: '--:--',
@@ -177,6 +198,14 @@ export default function FounderDashboard() {
               processedEmails.add(normEmail);
             }
           }
+        });
+
+        // Sort so Present / Late come first, then by role (Telecaller, Developer)
+        fetchedRecords.sort((a, b) => {
+          const rank = (s: string) => s === 'Present' ? 0 : s === 'Late' ? 1 : 2;
+          const diff = rank(a.status) - rank(b.status);
+          if (diff !== 0) return diff;
+          return (a.role || '').localeCompare(b.role || '');
         });
 
         setTeamMembers(fetchedRecords);
@@ -428,47 +457,113 @@ export default function FounderDashboard() {
 
         {/* Today's Team Standup */}
         <div className="bg-card border border-border p-5 rounded-xl col-span-12 lg:col-span-8 shadow-sm min-h-[300px]">
-          <h2 className="text-sm font-semibold text-foreground mb-4 flex items-center justify-between">
-            Today's Team Standup
-            <button className="text-xs text-muted-foreground hover:text-foreground">View All</button>
-          </h2>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">
+                Today's Team Standup
+              </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Attendance &amp; daily updates for Developers &amp; Telecallers
+              </p>
+            </div>
+            
+            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border shrink-0">
+              {(['All', 'Developer', 'Telecaller'] as const).map((tab) => {
+                const count = tab === 'All' 
+                  ? teamMembers.length 
+                  : teamMembers.filter(m => (m.role || '').toLowerCase() === tab.toLowerCase()).length;
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setStandupRoleFilter(tab)}
+                    className={cn(
+                      "px-2.5 py-1 text-xs font-medium rounded-md transition-all flex items-center gap-1.5",
+                      standupRoleFilter === tab
+                        ? "bg-background text-foreground shadow-xs font-semibold"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <span>{tab === 'All' ? 'All Roles' : tab === 'Developer' ? 'Developers' : 'Telecallers'}</span>
+                    <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-secondary text-muted-foreground font-mono">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="space-y-4">
             {loading ? (
               <p className="text-sm text-muted-foreground">Loading attendance...</p>
             ) : teamMembers.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No developers found.</p>
-            ) : (
-              teamMembers.map((member, i) => {
+              <p className="text-sm text-muted-foreground">No team members found.</p>
+            ) : (() => {
+              const displayed = teamMembers.filter(m => {
+                if (standupRoleFilter === 'All') return true;
+                return (m.role || '').toLowerCase() === standupRoleFilter.toLowerCase();
+              });
+
+              if (displayed.length === 0) {
+                return (
+                  <p className="text-sm text-muted-foreground">
+                    No {standupRoleFilter.toLowerCase()}s found.
+                  </p>
+                );
+              }
+
+              return displayed.map((member, i) => {
                 const statusColor = 
                   member.status === 'Present' ? 'bg-green-500' : 
                   member.status === 'Late' ? 'bg-yellow-500' : 'bg-red-500';
+                const isTelecaller = (member.role || '').toLowerCase() === 'telecaller';
                 return (
                   <div key={i} className="flex items-center justify-between border-b border-border pb-4 last:border-0 last:pb-0">
                     <div className="flex items-center gap-3">
                       <div className={cn(
-                        "w-2 h-2 rounded-full",
+                        "w-2.5 h-2.5 rounded-full shrink-0",
                         statusColor
                       )} />
                       <div>
-                        <p className="text-base font-semibold text-foreground leading-none mb-1">{member.email}</p>
-                        <p className="text-sm text-muted-foreground">Task: {member.task}</p>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-base font-semibold text-foreground leading-none">
+                            {member.name || member.email}
+                          </p>
+                          {member.role && (
+                            <span className={cn(
+                              "text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider",
+                              isTelecaller
+                                ? "bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border border-purple-200 dark:border-purple-800"
+                                : "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
+                            )}>
+                              {member.role}
+                            </span>
+                          )}
+                        </div>
+                        {member.name && (
+                          <p className="text-xs text-muted-foreground mt-0.5">{member.email}</p>
+                        )}
+                        <p className="text-sm text-muted-foreground mt-1">
+                          <span className="font-medium text-foreground/80">Task:</span> {member.task}
+                        </p>
                       </div>
                     </div>
-                    <div className="text-right flex flex-col items-end gap-1">
+                    <div className="text-right flex flex-col items-end gap-1 shrink-0">
                       <div className={cn(
-                        "text-xs font-semibold px-2 py-0.5 rounded-full inline-block",
-                        member.status === 'Present' ? 'bg-green-100 text-green-700' :
-                        member.status === 'Late' ? 'bg-yellow-100 text-yellow-700' :
-                        'bg-red-100 text-red-700'
+                        "text-xs font-semibold px-2.5 py-0.5 rounded-full inline-block",
+                        member.status === 'Present' ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-300' :
+                        member.status === 'Late' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-950/40 dark:text-yellow-300' :
+                        'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
                       )}>
                         {member.status}
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-sm text-muted-foreground">{member.timeString}</span>
+                        <span className="text-sm font-mono text-muted-foreground">{member.timeString}</span>
                         {member.memberDocId && (
                           <button 
                             onClick={() => handleRequestUpdate(member.memberDocId, member.email)} 
-                            className="text-[10px] font-bold uppercase tracking-wider text-yellow-600 bg-yellow-100 hover:bg-yellow-200 px-2 py-1 rounded-md transition-colors"
+                            className="text-[10px] font-bold uppercase tracking-wider text-yellow-600 bg-yellow-100 hover:bg-yellow-200 dark:bg-yellow-950/50 dark:text-yellow-300 px-2 py-1 rounded-md transition-colors"
                             title="Force them to send an update"
                           >
                             Ping
@@ -478,8 +573,8 @@ export default function FounderDashboard() {
                     </div>
                   </div>
                 );
-              })
-            )}
+              });
+            })()}
           </div>
         </div>
 
