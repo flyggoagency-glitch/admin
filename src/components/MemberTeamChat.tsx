@@ -229,6 +229,16 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
   }, [chatTargets, selectedRoomKey]);
 
   useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedRoomKey(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  useEffect(() => {
     if (!user || chatTargets.length === 0) {
       setUnreadCounts({});
       return;

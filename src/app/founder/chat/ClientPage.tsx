@@ -52,6 +52,16 @@ export default function TeamChatPage() {
 
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedUser(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   // Fetch current user
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
