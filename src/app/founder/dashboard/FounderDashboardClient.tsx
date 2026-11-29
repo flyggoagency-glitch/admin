@@ -542,10 +542,10 @@ export default function FounderDashboard() {
                     </div>
                     <div className="text-right flex flex-col items-end gap-1 shrink-0">
                       <div className={cn(
-                        "text-xs font-semibold px-2.5 py-0.5 rounded-full inline-block",
-                        member.status === 'Present' ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-300' :
-                        member.status === 'Late' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-950/40 dark:text-yellow-300' :
-                        'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                        "text-xs font-semibold px-2.5 py-0.5 rounded-full inline-block border",
+                        member.status === 'Present' ? 'bg-green-100 text-green-700 border-green-200 dark:bg-green-950/40 dark:text-green-300 dark:border-green-800' :
+                        member.status === 'Late' ? 'bg-yellow-100 text-yellow-800 border-yellow-200 dark:bg-yellow-950/40 dark:text-yellow-300 dark:border-yellow-800' :
+                        'bg-red-100 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800'
                       )}>
                         {member.status}
                       </div>
@@ -554,7 +554,7 @@ export default function FounderDashboard() {
                         {member.status === 'Absent' && member.memberDocId && (
                           <button 
                             onClick={() => handleRequestUpdate(member.memberDocId, member.email)} 
-                            className="text-[10px] font-bold uppercase tracking-wider text-yellow-600 bg-yellow-100 hover:bg-yellow-200 dark:bg-yellow-950/50 dark:text-yellow-300 px-2 py-1 rounded-md transition-colors"
+                            className="text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 dark:bg-yellow-950/50 dark:text-yellow-300 dark:border-yellow-800 dark:hover:bg-yellow-900/60 px-2 py-1 rounded-md transition-colors cursor-pointer"
                             title="Force them to send an update"
                           >
                             Ping
