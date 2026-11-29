@@ -31,7 +31,7 @@ export default function FounderTelecallerPage() {
   const [selectedTelecaller, setSelectedTelecaller] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<string>('active');
   const [showStatistics, setShowStatistics] = useState<boolean>(false);
-  const [statsPeriod, setStatsPeriod] = useState<'daily' | 'monthly'>('daily');
+  const [statsPeriod, setStatsPeriod] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [registeredTelecallers, setRegisteredTelecallers] = useState<{ email: string; name: string }[]>([]);
 
   useEffect(() => {
@@ -208,6 +208,20 @@ export default function FounderTelecallerPage() {
           label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
         };
       }
+      if (statsPeriod === 'weekly') {
+        const day = d.getDay();
+        const diffToMonday = (day + 6) % 7;
+        const weekStart = new Date(d.getFullYear(), d.getMonth(), d.getDate() - diffToMonday);
+        const yyyy = weekStart.getFullYear();
+        const mm = String(weekStart.getMonth() + 1).padStart(2, '0');
+        const dd = String(weekStart.getDate()).padStart(2, '0');
+        const key = `W-${yyyy}-${mm}-${dd}`;
+        return {
+          key,
+          sortKey: weekStart.getTime(),
+          label: `Wk ${weekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+        };
+      }
       const yyyy = d.getFullYear();
       const mm = String(d.getMonth() + 1).padStart(2, '0');
       const key = `${yyyy}-${mm}`;
@@ -328,10 +342,10 @@ export default function FounderTelecallerPage() {
                 <div>
                   <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
                     <TrendingUp className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                    Conversion Rate Statistics
+                    Conversion Statistics
                   </h2>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    {statsPeriod === 'daily' ? 'Daily conversion rate' : 'Monthly conversion rate'}
+                    {statsPeriod === 'daily' ? 'Daily conversion count' : statsPeriod === 'weekly' ? 'Weekly conversion count' : 'Monthly conversion count'}
                     {selectedTelecaller !== 'all' ? ` • ${getTelecallerName(selectedTelecaller)}` : ' • All Telecallers'}
                   </p>
                 </div>
@@ -349,28 +363,20 @@ export default function FounderTelecallerPage() {
                   </select>
 
                   <div className="flex items-center bg-secondary/70 p-1 rounded-lg border border-border">
-                    <button
-                      type="button"
-                      onClick={() => setStatsPeriod('daily')}
-                      className={`px-3 py-1 text-xs font-medium rounded-md transition-all cursor-pointer ${
-                        statsPeriod === 'daily'
-                          ? 'bg-background text-foreground shadow-xs font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      Daily
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStatsPeriod('monthly')}
-                      className={`px-3 py-1 text-xs font-medium rounded-md transition-all cursor-pointer ${
-                        statsPeriod === 'monthly'
-                          ? 'bg-background text-foreground shadow-xs font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      Monthly
-                    </button>
+                    {(['daily', 'weekly', 'monthly'] as const).map((period) => (
+                      <button
+                        key={period}
+                        type="button"
+                        onClick={() => setStatsPeriod(period)}
+                        className={`px-3 py-1 text-xs font-medium rounded-md transition-all cursor-pointer capitalize ${
+                          statsPeriod === period
+                            ? 'bg-background text-foreground shadow-xs font-semibold'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {period}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -406,8 +412,7 @@ export default function FounderTelecallerPage() {
                         tickLine={false}
                       />
                       <YAxis
-                        domain={[0, 100]}
-                        unit="%"
+                        allowDecimals={false}
                         tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
                         axisLine={false}
                         tickLine={false}
@@ -420,21 +425,29 @@ export default function FounderTelecallerPage() {
                           return (
                             <div className="bg-popover text-popover-foreground border border-border rounded-lg px-3 py-2 shadow-md text-xs space-y-1">
                               <div className="font-semibold text-foreground">{label}</div>
-                              <div className="text-purple-600 dark:text-purple-400 font-medium">
-                                Conversion Rate: {point.rate}%
+                              <div className="text-emerald-600 dark:text-emerald-400 font-medium">
+                                Converted Leads: {point.converted}
                               </div>
                               <div className="text-muted-foreground">
-                                Converted: {point.converted} / {point.total} leads
+                                Total Leads: {point.total}
                               </div>
                             </div>
                           );
                         }}
                       />
                       <Bar
-                        dataKey="rate"
-                        fill="#9333ea"
+                        dataKey="total"
+                        name="Total Leads"
+                        fill="#cbd5e1"
                         radius={[6, 6, 0, 0]}
-                        maxBarSize={48}
+                        maxBarSize={36}
+                      />
+                      <Bar
+                        dataKey="converted"
+                        name="Converted Leads"
+                        fill="#10b981"
+                        radius={[6, 6, 0, 0]}
+                        maxBarSize={36}
                       />
                     </BarChart>
                   </ResponsiveContainer>

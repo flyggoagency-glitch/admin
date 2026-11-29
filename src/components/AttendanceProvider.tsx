@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { doc, getDoc, setDoc, query, collection, where, getDocs, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, query, collection, where, getDocs, serverTimestamp } from 'firebase/firestore';
 import { isAttendanceForDate } from '@/lib/attendance';
 
 interface AttendanceContextType {
@@ -130,6 +130,8 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
       isoDate: paddedDate,
       unpaddedDate,
       email: (user.email || 'Unknown').trim().toLowerCase(),
+      uid: user.uid,
+      role: userRole || 'developer',
       updatedAt: serverTimestamp()
     };
 
@@ -137,6 +139,36 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
       await setDoc(attendanceRef, newData, { merge: true });
       setHasMarkedAttendance(true);
       setAttendanceData(newData);
+
+      // Sync uid and today's attendance summary onto team_members & users so Founder Portal updates immediately
+      if (user.email) {
+        const normEmail = user.email.trim().toLowerCase();
+        await setDoc(doc(db, 'users', user.uid), {
+          email: normEmail,
+          role: userRole || 'developer',
+          updatedAt: serverTimestamp()
+        }, { merge: true }).catch(() => {});
+
+        try {
+          const tmSnap = await getDocs(collection(db, 'team_members'));
+          const matchingDoc = tmSnap.docs.find(
+            (d) => (d.data().email || '').trim().toLowerCase() === normEmail
+          );
+          if (matchingDoc) {
+            await updateDoc(doc(db, 'team_members', matchingDoc.id), {
+              uid: user.uid,
+              lastAttendanceDate: paddedDate,
+              lastAttendanceStatus: newData.status,
+              lastCheckInTime: timeString,
+              lastTask: finalTaskName,
+              lastDescription: description,
+              lastAttendanceTimestamp: newData.timestamp
+            });
+          }
+        } catch {
+          // Ignore team_members sync error if permissions restrict it
+        }
+      }
     } catch (error) {
       console.error("Failed to mark attendance:", error);
       throw error;

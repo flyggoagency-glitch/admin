@@ -12,7 +12,7 @@ import {
   } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { db } from '@/lib/firebase';
-import { collection, doc, query, where, getDocs, getDoc, collectionGroup, updateDoc } from 'firebase/firestore';
+import { collection, doc, query, where, getDocs, getDoc, collectionGroup, updateDoc, onSnapshot } from 'firebase/firestore';
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
 import Link from 'next/link';
 import { useModal } from '@/components/CustomModalProvider';
@@ -59,12 +59,12 @@ export default function FounderDashboard() {
 
   useEffect(() => {
     const auth = getAuth();
-    
+    let unsubTeam: (() => void) | null = null;
+    let unsubAttendance: (() => void) | null = null;
+
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
         fetchData(user);
-      } else {
-        // User not logged in or still loading
       }
     });
 
@@ -79,7 +79,19 @@ export default function FounderDashboard() {
         const usersSnap = await getDocs(collection(db, 'users')).catch(() => null);
 
         // Combined map of all team members strictly from team_members (matches Team Management directory)
-        const allMembers = new Map<string, { id: string; uid?: string; email: string; name?: string; role: string }>();
+        const allMembers = new Map<string, {
+          id: string;
+          uid?: string;
+          email: string;
+          name?: string;
+          role: string;
+          lastAttendanceDate?: string;
+          lastAttendanceStatus?: string;
+          lastCheckInTime?: string;
+          lastTask?: string;
+          lastDescription?: string;
+          lastAttendanceTimestamp?: number;
+        }>();
         const uidToEmail = new Map<string, string>();
 
         const normalizeRole = (r?: string) => {
@@ -110,7 +122,13 @@ export default function FounderDashboard() {
               uid,
               email: d.email.trim(),
               name: (d.name || d.displayName || '').trim(),
-              role: normalizeRole(r)
+              role: normalizeRole(r),
+              lastAttendanceDate: d.lastAttendanceDate,
+              lastAttendanceStatus: d.lastAttendanceStatus,
+              lastCheckInTime: d.lastCheckInTime,
+              lastTask: d.lastTask,
+              lastDescription: d.lastDescription,
+              lastAttendanceTimestamp: d.lastAttendanceTimestamp
             });
             if (uid) {
               uidToEmail.set(uid, normEmail);
@@ -208,19 +226,39 @@ export default function FounderDashboard() {
           processedEmails.add(normEmail);
         });
 
-        // 4. For any registered team member who hasn't checked in today, mark as Absent
+        // 4. For any registered team member not matched via subcollection, check synced team_members attendance fields, else mark Absent
         allMembers.forEach((mem, normEmail) => {
           if (!processedEmails.has(normEmail)) {
-            fetchedRecords.push({
-              email: mem.email,
-              name: mem.name,
-              role: mem.role,
-              task: 'N/A',
-              description: 'Did not mark attendance',
-              timeString: '--:--',
-              status: 'Absent',
-              memberDocId: mem.id
-            });
+            const hasSyncedToday = isAttendanceForDate({
+              dateId: mem.lastAttendanceDate,
+              timestamp: mem.lastAttendanceTimestamp
+            }, today);
+
+            if (hasSyncedToday) {
+              const syncedStatus = (mem.lastAttendanceStatus === 'Late' ? 'Late' : 'Present') as 'Present' | 'Late';
+              const defaultTask = mem.role.toLowerCase() === 'telecaller' ? 'Telecalling Follow-ups' : 'N/A';
+              fetchedRecords.push({
+                email: mem.email,
+                name: mem.name,
+                role: mem.role,
+                task: mem.lastTask || defaultTask,
+                description: mem.lastDescription || '',
+                timeString: mem.lastCheckInTime || '--:--',
+                status: syncedStatus,
+                memberDocId: mem.id
+              });
+            } else {
+              fetchedRecords.push({
+                email: mem.email,
+                name: mem.name,
+                role: mem.role,
+                task: 'N/A',
+                description: 'Did not mark attendance',
+                timeString: '--:--',
+                status: 'Absent',
+                memberDocId: mem.id
+              });
+            }
             processedEmails.add(normEmail);
           }
         });
@@ -319,9 +357,24 @@ export default function FounderDashboard() {
     ]);
 
     setLoading(false);
+
+    if (!unsubTeam) {
+      unsubTeam = onSnapshot(collection(db, 'team_members'), () => {
+        fetchAttendance();
+      }, () => {});
+    }
+    if (!unsubAttendance) {
+      unsubAttendance = onSnapshot(collectionGroup(db, 'attendance'), () => {
+        fetchAttendance();
+      }, () => {});
+    }
   }; // end of fetchData
 
-  return () => unsubscribe();
+  return () => {
+    unsubscribe();
+    if (unsubTeam) unsubTeam();
+    if (unsubAttendance) unsubAttendance();
+  };
 }, [refreshTrigger]);
 
   const presentCount = teamMembers.filter(m => m.status === 'Present').length;

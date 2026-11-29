@@ -150,6 +150,7 @@ export default function TelecallerLeadsPage() {
               
               await addDoc(collection(db, 'team_messages'), {
                 text: `I have requested conversion approval for lead: **${leadDetails?.name || 'Unknown'}** (${leadDetails?.phone || 'No phone'}). Please review.`,
+                leadId: confirmAction.leadId,
                 uid: auth.currentUser.uid,
                 roomId: roomId,
                 createdAt: serverTimestamp(),

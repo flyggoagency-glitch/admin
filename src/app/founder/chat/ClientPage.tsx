@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from 'react';
-import { Send, Loader2, Trash2, Search, Users, MessageSquare } from 'lucide-react';
+import { Send, Loader2, Trash2, Search, Users, MessageSquare, Check } from 'lucide-react';
 import { db, auth } from '@/lib/firebase';
 import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDoc, doc, getDocs, where, deleteDoc, updateDoc } from 'firebase/firestore';
 import { onAuthStateChanged, User } from 'firebase/auth';
@@ -19,6 +19,8 @@ interface Message {
   senderPicUrl: string;
   actionText?: string;
   actionUrl?: string;
+  leadId?: string;
+  conversionStatus?: 'accepted' | 'rejected';
 }
 
 interface TeamMember {
@@ -33,6 +35,7 @@ export default function TeamChatPage() {
   const { showAlert, showConfirm } = useModal();
   const [messages, setMessages] = useState<Message[]>([]);
   const [newMessage, setNewMessage] = useState('');
+  const [acceptingMsgId, setAcceptingMsgId] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -220,6 +223,70 @@ export default function TeamChatPage() {
     }
   };
 
+  const handleAcceptConversion = async (msg: Message) => {
+    if (acceptingMsgId || !user) return;
+    setAcceptingMsgId(msg.id);
+    try {
+      let targetLeadId = msg.leadId || '';
+      let leadName = '';
+      let leadPhone = '';
+
+      const match = msg.text.match(/requested conversion approval for lead:\s*\*\*(.+?)\*\*\s*\((.+?)\)/i);
+      if (match) {
+        leadName = match[1].trim();
+        leadPhone = match[2].trim();
+      }
+
+      if (!targetLeadId && (leadName || leadPhone)) {
+        const leadsSnap = await getDocs(collection(db, 'leads'));
+        const pendingMatch = leadsSnap.docs.find((d) => {
+          const data = d.data();
+          const nameMatches = !leadName || (data.name || '').trim().toLowerCase() === leadName.toLowerCase();
+          const phoneMatches = !leadPhone || (data.phone || '').trim() === leadPhone;
+          return nameMatches && phoneMatches && data.status === 'Pending Conversion';
+        });
+        const anyMatch = pendingMatch || leadsSnap.docs.find((d) => {
+          const data = d.data();
+          const nameMatches = !leadName || (data.name || '').trim().toLowerCase() === leadName.toLowerCase();
+          const phoneMatches = !leadPhone || (data.phone || '').trim() === leadPhone;
+          return nameMatches && phoneMatches;
+        });
+        if (anyMatch) {
+          targetLeadId = anyMatch.id;
+          leadName = anyMatch.data().name || leadName;
+          leadPhone = anyMatch.data().phone || leadPhone;
+        }
+      }
+
+      if (targetLeadId) {
+        await updateDoc(doc(db, 'leads', targetLeadId), {
+          status: 'Converted',
+          completedAt: serverTimestamp()
+        });
+      }
+
+      await updateDoc(doc(db, 'team_messages', msg.id), {
+        conversionStatus: 'accepted'
+      });
+
+      await addDoc(collection(db, 'team_messages'), {
+        text: `✅ Great news! I have approved your conversion for lead: **${leadName || 'Lead'}** (${leadPhone || '-'}). Keep up the great work! 🎉`,
+        uid: user.uid,
+        roomId: msg.roomId,
+        createdAt: serverTimestamp(),
+        senderName: currentUserInfo.name || user.displayName || 'Founder',
+        senderRole: currentUserInfo.role || 'Founder',
+        senderPicUrl: currentUserInfo.picUrl || user.photoURL || '',
+        read: false
+      });
+    } catch (error) {
+      console.error('Error accepting conversion from chat:', error);
+      await showAlert('Failed to accept conversion. Please try again.');
+    } finally {
+      setAcceptingMsgId(null);
+    }
+  };
+
   const formatTime = (timestamp: any) => {
     if (!timestamp) return 'Sending...';
     return timestamp.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -360,6 +427,28 @@ export default function TeamChatPage() {
                             )}
                             <div className={`px-4 py-2.5 rounded-2xl text-sm shadow-sm flex flex-col gap-2 ${isMe ? 'bg-foreground text-background rounded-tr-sm' : 'bg-secondary text-foreground rounded-tl-sm border border-border/50'}`}>
                               <div className="whitespace-pre-wrap">{msg.text}</div>
+                              {!isMe && msg.text.includes('requested conversion approval for lead:') && (
+                                msg.conversionStatus === 'accepted' ? (
+                                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 text-xs font-semibold rounded-lg w-max">
+                                    <Check className="w-3.5 h-3.5" />
+                                    Accepted
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAcceptConversion(msg)}
+                                    disabled={acceptingMsgId === msg.id}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors shadow-sm w-max disabled:opacity-50 cursor-pointer"
+                                  >
+                                    {acceptingMsgId === msg.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Check className="w-3.5 h-3.5" />
+                                    )}
+                                    Accept
+                                  </button>
+                                )
+                              )}
                               {msg.actionUrl && msg.actionText && (
                                 <Link 
                                   href={msg.actionUrl} 
