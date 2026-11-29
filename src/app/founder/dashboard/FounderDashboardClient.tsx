@@ -78,8 +78,9 @@ export default function FounderDashboard() {
         const teamSnap = await getDocs(collection(db, 'team_members'));
         const usersSnap = await getDocs(collection(db, 'users')).catch(() => null);
 
-        // Combined map of all team members (Developers, Telecallers, Staff)
-        const allMembers = new Map<string, { id: string; email: string; name?: string; role: string }>();
+        // Combined map of all team members strictly from team_members (matches Team Management directory)
+        const allMembers = new Map<string, { id: string; uid?: string; email: string; name?: string; role: string }>();
+        const uidToEmail = new Map<string, string>();
 
         const normalizeRole = (r?: string) => {
           const lower = (r || '').trim().toLowerCase();
@@ -90,7 +91,7 @@ export default function FounderDashboard() {
           return r ? r.trim() : 'Developer';
         };
 
-        // Load all from team_members
+        // Load strictly from team_members collection
         teamSnap.docs.forEach(teamDoc => {
           const d = teamDoc.data();
           if (d.email) {
@@ -103,68 +104,73 @@ export default function FounderDashboard() {
             if (s === 'suspended' || s === 'blocked' || s === 'inactive') {
               return;
             }
+            const uid = d.uid ? String(d.uid).trim() : '';
             allMembers.set(normEmail, {
               id: teamDoc.id,
+              uid,
               email: d.email.trim(),
               name: (d.name || d.displayName || '').trim(),
               role: normalizeRole(r)
             });
+            if (uid) {
+              uidToEmail.set(uid, normEmail);
+            }
           }
         });
 
-        // Also load from users collection if any non-founder user exists there
+        // Also map users collection UIDs to email for parent path resolution
         if (usersSnap) {
           usersSnap.docs.forEach(uDoc => {
             const d = uDoc.data();
-            const uEmail = (d.email || '').trim().toLowerCase();
-            if (uEmail && !allMembers.has(uEmail)) {
-              const r = (d.role || '').trim();
-              if (
-                uEmail !== 'founder@flyggo.in' &&
-                uEmail !== 'founder@flyggo.com' &&
-                r.toLowerCase() !== 'founder'
-              ) {
-                allMembers.set(uEmail, {
-                  id: uDoc.id,
-                  email: d.email.trim(),
-                  name: (d.name || d.displayName || '').trim(),
-                  role: normalizeRole(r)
-                });
-              }
+            if (d.email) {
+              uidToEmail.set(uDoc.id, d.email.trim().toLowerCase());
             }
           });
         }
 
-        // 2. Fetch ALL attendance records across all users
-        const attendanceQuery = collectionGroup(db, 'attendance');
-        const attendanceSnap = await getDocs(attendanceQuery);
+        // 2. Fetch ALL attendance records across all users via collectionGroup
+        let attendanceDocs: any[] = [];
+        try {
+          const attendanceQuery = collectionGroup(db, 'attendance');
+          const attendanceSnap = await getDocs(attendanceQuery);
+          attendanceDocs = [...attendanceSnap.docs];
+        } catch (cgErr) {
+          console.warn("collectionGroup attendance query failed:", cgErr);
+        }
+
+        // Also query direct user subcollection for each team member to guarantee 100% detection
+        for (const [, mem] of allMembers.entries()) {
+          if (mem.uid) {
+            try {
+              const uSnap = await getDocs(collection(db, 'users', mem.uid, 'attendance'));
+              uSnap.docs.forEach(d => attendanceDocs.push(d));
+            } catch (uErr) {
+              console.warn(`Could not fetch direct attendance for ${mem.email}:`, uErr);
+            }
+          }
+        }
 
         const fetchedRecords: AttendanceRecord[] = [];
         const processedEmails = new Set<string>();
 
         // 3. Process records matching today
-        attendanceSnap.forEach((docSnap) => {
+        attendanceDocs.forEach((docSnap) => {
           const data = docSnap.data();
           if (!isAttendanceForDate(docSnap, today)) return;
 
           // Resolve email from data or from user UID parent path
           const userUid = docSnap.ref.parent?.parent?.id;
           let rawEmail = (data.email || '').trim();
-          if (!rawEmail && userUid && usersSnap) {
-            const uMatch = usersSnap.docs.find(u => u.id === userUid);
-            if (uMatch?.data().email) rawEmail = uMatch.data().email.trim();
+          if (!rawEmail && userUid) {
+            rawEmail = uidToEmail.get(userUid) || '';
           }
 
           const normEmail = rawEmail.toLowerCase();
-          if (!normEmail) return;
-
-          // Skip founder
-          if (normEmail === 'founder@flyggo.in' || normEmail === 'founder@flyggo.com') return;
+          if (!normEmail || !allMembers.has(normEmail)) return;
 
           const member = allMembers.get(normEmail);
           const memberName = member?.name || (data.name || data.displayName || '').trim();
           const memberRole = member?.role || normalizeRole(data.role);
-          if (memberRole.toLowerCase() === 'founder') return;
 
           const status = getAttendanceStatus(data);
           const timeString = getAttendanceTime(data);
@@ -321,7 +327,6 @@ export default function FounderDashboard() {
   const presentCount = teamMembers.filter(m => m.status === 'Present').length;
   const lateCount = teamMembers.filter(m => m.status === 'Late').length;
   const absentCount = teamMembers.filter(m => m.status === 'Absent').length;
-  const availableMembers = teamMembers.filter(m => m.status === 'Present' || m.status === 'Late');
 
   const handleRefresh = () => {
     setRefreshTrigger(prev => prev + 1);
@@ -478,11 +483,8 @@ export default function FounderDashboard() {
         {/* Today's Team Standup */}
         <div className="bg-card border border-border p-5 rounded-xl col-span-12 lg:col-span-8 shadow-sm min-h-[300px]">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-foreground">
               Today's Team Standup
-              {availableMembers.length > 0 && (
-                <span className="text-xs font-normal text-muted-foreground">({availableMembers.length} available)</span>
-              )}
             </h2>
             <Link href="/founder/team" className="text-xs text-muted-foreground hover:text-foreground">
               View All
@@ -492,18 +494,13 @@ export default function FounderDashboard() {
           <div className="space-y-4">
             {loading ? (
               <p className="text-sm text-muted-foreground">Loading attendance...</p>
-            ) : availableMembers.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 text-center">
-                <Users className="w-8 h-8 text-muted-foreground/30 mb-2" />
-                <p className="text-sm font-medium text-foreground">No members available yet</p>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Available team members will appear here as soon as they check in today.
-                </p>
-              </div>
+            ) : teamMembers.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No team members found.</p>
             ) : (
-              availableMembers.map((member, i) => {
+              teamMembers.map((member, i) => {
                 const statusColor = 
-                  member.status === 'Present' ? 'bg-green-500' : 'bg-yellow-500';
+                  member.status === 'Present' ? 'bg-green-500' : 
+                  member.status === 'Late' ? 'bg-yellow-500' : 'bg-red-500';
                 const roleLower = (member.role || '').toLowerCase();
                 const isTelecaller = roleLower === 'telecaller';
                 const isDeveloper = roleLower === 'developer';
@@ -547,12 +544,22 @@ export default function FounderDashboard() {
                       <div className={cn(
                         "text-xs font-semibold px-2.5 py-0.5 rounded-full inline-block",
                         member.status === 'Present' ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-300' :
-                        'bg-yellow-100 text-yellow-700 dark:bg-yellow-950/40 dark:text-yellow-300'
+                        member.status === 'Late' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-950/40 dark:text-yellow-300' :
+                        'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
                       )}>
                         {member.status}
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-mono text-muted-foreground">{member.timeString}</span>
+                        {member.status === 'Absent' && member.memberDocId && (
+                          <button 
+                            onClick={() => handleRequestUpdate(member.memberDocId, member.email)} 
+                            className="text-[10px] font-bold uppercase tracking-wider text-yellow-600 bg-yellow-100 hover:bg-yellow-200 dark:bg-yellow-950/50 dark:text-yellow-300 px-2 py-1 rounded-md transition-colors"
+                            title="Force them to send an update"
+                          >
+                            Ping
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>

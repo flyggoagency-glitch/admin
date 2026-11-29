@@ -89,27 +89,63 @@ export function isAttendanceForDate(docOrSnap: any, targetDate: Date = new Date(
   const tm = targetDate.getMonth();
   const td = targetDate.getDate();
 
-  // 5. Check numeric timestamp (ms)
-  if (typeof data?.timestamp === 'number' && data.timestamp > 0) {
-    const t = new Date(data.timestamp);
-    if (t.getFullYear() === ty && t.getMonth() === tm && t.getDate() === td) {
-      return true;
+  // 5. Check timestamp (ms, Firestore Timestamp, or seconds)
+  if (data?.timestamp) {
+    let tMs: number | null = null;
+    if (typeof data.timestamp === 'number' && data.timestamp > 0) {
+      tMs = data.timestamp;
+    } else if (typeof data.timestamp.toMillis === 'function') {
+      tMs = data.timestamp.toMillis();
+    } else if (typeof data.timestamp.toDate === 'function') {
+      tMs = data.timestamp.toDate().getTime();
+    } else if (typeof data.timestamp.seconds === 'number') {
+      tMs = data.timestamp.seconds * 1000;
+    }
+    if (tMs) {
+      const t = new Date(tMs);
+      if (t.getFullYear() === ty && t.getMonth() === tm && t.getDate() === td) {
+        return true;
+      }
     }
   }
 
   // 6. Check Firestore Timestamp updatedAt
-  if (data?.updatedAt && typeof data.updatedAt.toDate === 'function') {
-    const u = data.updatedAt.toDate();
-    if (u.getFullYear() === ty && u.getMonth() === tm && u.getDate() === td) {
-      return true;
+  if (data?.updatedAt) {
+    let uMs: number | null = null;
+    if (typeof data.updatedAt === 'number' && data.updatedAt > 0) {
+      uMs = data.updatedAt;
+    } else if (typeof data.updatedAt.toMillis === 'function') {
+      uMs = data.updatedAt.toMillis();
+    } else if (typeof data.updatedAt.toDate === 'function') {
+      uMs = data.updatedAt.toDate().getTime();
+    } else if (typeof data.updatedAt.seconds === 'number') {
+      uMs = data.updatedAt.seconds * 1000;
+    }
+    if (uMs) {
+      const u = new Date(uMs);
+      if (u.getFullYear() === ty && u.getMonth() === tm && u.getDate() === td) {
+        return true;
+      }
     }
   }
 
   // 7. Check Firestore Timestamp createdAt
-  if (data?.createdAt && typeof data.createdAt.toDate === 'function') {
-    const c = data.createdAt.toDate();
-    if (c.getFullYear() === ty && c.getMonth() === tm && c.getDate() === td) {
-      return true;
+  if (data?.createdAt) {
+    let cMs: number | null = null;
+    if (typeof data.createdAt === 'number' && data.createdAt > 0) {
+      cMs = data.createdAt;
+    } else if (typeof data.createdAt.toMillis === 'function') {
+      cMs = data.createdAt.toMillis();
+    } else if (typeof data.createdAt.toDate === 'function') {
+      cMs = data.createdAt.toDate().getTime();
+    } else if (typeof data.createdAt.seconds === 'number') {
+      cMs = data.createdAt.seconds * 1000;
+    }
+    if (cMs) {
+      const c = new Date(cMs);
+      if (c.getFullYear() === ty && c.getMonth() === tm && c.getDate() === td) {
+        return true;
+      }
     }
   }
 
