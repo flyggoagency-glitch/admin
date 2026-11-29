@@ -290,10 +290,9 @@ export default function FounderTelecallerPage() {
       <AnimatePresence>
         {showStatistics && (
           <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
           >
             <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-6">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -362,8 +361,8 @@ export default function FounderTelecallerPage() {
                 </div>
               </div>
 
-              <div className="h-[260px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
+              <div className="w-full h-[280px] min-w-0">
+                <ResponsiveContainer width="100%" height={280}>
                   <AreaChart data={conversionStats.chartData} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
                     <defs>
                       <linearGradient id="conversionRateGrad" x1="0" y1="0" x2="0" y2="1">
@@ -407,6 +406,8 @@ export default function FounderTelecallerPage() {
                       dataKey="rate"
                       stroke="#9333ea"
                       strokeWidth={2.5}
+                      dot={{ r: 3.5, fill: '#9333ea', strokeWidth: 2, stroke: '#ffffff' }}
+                      activeDot={{ r: 5.5 }}
                       fillOpacity={1}
                       fill="url(#conversionRateGrad)"
                     />
