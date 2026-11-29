@@ -109,6 +109,16 @@ export default function TelecallerLeadsPage() {
     }
   };
 
+  const getMinDateTimeLocal = () => {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const hh = String(now.getHours()).padStart(2, '0');
+    const min = String(now.getMinutes()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+  };
+
   const handleAddLead = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -124,6 +134,15 @@ export default function TelecallerLeadsPage() {
       setError('Please select a follow-up date and time.');
       setIsSubmitting(false);
       return;
+    }
+
+    if ((formData.status === 'Follow-up' || formData.status === 'Meeting Scheduled') && formData.followUpDate) {
+      const selectedTime = new Date(formData.followUpDate).getTime();
+      if (Number.isNaN(selectedTime) || selectedTime <= Date.now()) {
+        setError('Please select a future date and time.');
+        setIsSubmitting(false);
+        return;
+      }
     }
 
     try {
@@ -509,9 +528,13 @@ export default function TelecallerLeadsPage() {
                       </label>
                       <input
                         type="datetime-local"
+                        min={getMinDateTimeLocal()}
                         required={formData.status === 'Follow-up'}
                         value={formData.followUpDate}
-                        onChange={(e) => setFormData({...formData, followUpDate: e.target.value})}
+                        onChange={(e) => {
+                          setError('');
+                          setFormData({...formData, followUpDate: e.target.value});
+                        }}
                         className="w-full bg-background border border-border rounded-lg py-2.5 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-ring transition-all"
                       />
                     </motion.div>
