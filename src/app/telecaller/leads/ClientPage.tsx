@@ -177,7 +177,33 @@ export default function TelecallerLeadsPage() {
           leadDetails?.phone || 'No phone'
         );
       } else if (confirmAction.type === 'delete') {
+        const leadDetails = leads.find(l => l.id === confirmAction.leadId);
         await deleteDoc(doc(db, 'leads', confirmAction.leadId));
+
+        // Undo any pending conversion approval messages in Founder Chat for this lead
+        if (auth.currentUser) {
+          try {
+            const msgSnap = await getDocs(
+              query(collection(db, 'team_messages'), where('uid', '==', auth.currentUser.uid))
+            );
+            const expectedTextPrefix = leadDetails
+              ? `requested conversion approval for lead: **${leadDetails.name}** (${leadDetails.phone})`
+              : '';
+            const deletePromises = msgSnap.docs
+              .filter((mDoc) => {
+                const d = mDoc.data();
+                if (d.leadId && d.leadId === confirmAction.leadId) return true;
+                if (expectedTextPrefix && typeof d.text === 'string' && d.text.includes(expectedTextPrefix)) {
+                  return true;
+                }
+                return false;
+              })
+              .map((mDoc) => deleteDoc(doc(db, 'team_messages', mDoc.id)));
+            await Promise.all(deletePromises);
+          } catch (msgErr) {
+            console.error('Failed to withdraw approval message from chat:', msgErr);
+          }
+        }
       }
     } catch (err: any) {
       if (err?.code === 'permission-denied') {

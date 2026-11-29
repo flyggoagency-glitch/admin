@@ -259,10 +259,20 @@ export default function TeamChatPage() {
       }
 
       if (targetLeadId) {
+        const leadSnap = await getDoc(doc(db, 'leads', targetLeadId));
+        if (!leadSnap.exists()) {
+          await deleteDoc(doc(db, 'team_messages', msg.id)).catch(() => {});
+          await showAlert('This lead was deleted by the telecaller, so the approval request has been removed.');
+          return;
+        }
         await updateDoc(doc(db, 'leads', targetLeadId), {
           status: 'Converted',
           completedAt: serverTimestamp()
         });
+      } else {
+        await deleteDoc(doc(db, 'team_messages', msg.id)).catch(() => {});
+        await showAlert('This lead was deleted by the telecaller, so the approval request has been removed.');
+        return;
       }
 
       await updateDoc(doc(db, 'team_messages', msg.id), {
