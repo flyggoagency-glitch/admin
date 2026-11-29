@@ -2,6 +2,32 @@ import { collection, query, where, getDocs, onSnapshot } from 'firebase/firestor
 import { User } from 'firebase/auth';
 import { db } from '@/lib/firebase';
 
+export function getStartOfTodayMs(): number {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+export function getMessageCreatedAtMs(createdAt: unknown): number | null {
+  if (!createdAt) return null;
+  if (typeof (createdAt as { toDate?: () => Date }).toDate === 'function') {
+    return (createdAt as { toDate: () => Date }).toDate().getTime();
+  }
+  if (createdAt instanceof Date) return createdAt.getTime();
+  if (typeof createdAt === 'number') return createdAt;
+  return null;
+}
+
+export function isExpiredPeerMessage(
+  roomId: unknown,
+  createdAt: unknown,
+  startOfTodayMs = getStartOfTodayMs()
+): boolean {
+  if (typeof roomId !== 'string' || !roomId.startsWith('peer_')) return false;
+  const ms = getMessageCreatedAtMs(createdAt);
+  return ms !== null && ms < startOfTodayMs;
+}
+
 /**
  * Subscribes to unread chat messages for a non-founder team member
  * using roomId-scoped queries permitted by Firestore Security Rules.
@@ -71,13 +97,18 @@ export async function subscribeToMemberUnreadMessages(
   return onSnapshot(
     q,
     (snapshot) => {
+      const startOfTodayMs = getStartOfTodayMs();
       let count = 0;
       let hasNew = false;
 
       snapshot.docChanges().forEach((change) => {
         if (change.type === 'added') {
           const data = change.doc.data();
-          if (data.uid !== currentUser.uid && data.read === false) {
+          if (
+            data.uid !== currentUser.uid &&
+            data.read === false &&
+            !isExpiredPeerMessage(data.roomId, data.createdAt, startOfTodayMs)
+          ) {
             hasNew = true;
           }
         }
@@ -85,7 +116,11 @@ export async function subscribeToMemberUnreadMessages(
 
       snapshot.forEach((d) => {
         const data = d.data();
-        if (data.uid !== currentUser.uid && data.read === false) {
+        if (
+          data.uid !== currentUser.uid &&
+          data.read === false &&
+          !isExpiredPeerMessage(data.roomId, data.createdAt, startOfTodayMs)
+        ) {
           count++;
         }
       });

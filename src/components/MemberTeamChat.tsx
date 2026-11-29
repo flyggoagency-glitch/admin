@@ -7,6 +7,7 @@ import { collection, query, onSnapshot, addDoc, serverTimestamp, doc, getDocs, w
 import { onAuthStateChanged, User } from 'firebase/auth';
 import Link from 'next/link';
 import { useModal } from '@/components/CustomModalProvider';
+import { getStartOfTodayMs, isExpiredPeerMessage } from '@/lib/chat-notifications';
 
 interface Message {
   id: string;
@@ -58,6 +59,7 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
   const [allMembers, setAllMembers] = useState<MemberDoc[]>([]);
   const [selectedRoomKey, setSelectedRoomKey] = useState<string | null>(null);
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+  const [todayStartMs, setTodayStartMs] = useState<number>(() => getStartOfTodayMs());
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const [currentUserInfo, setCurrentUserInfo] = useState({
@@ -239,6 +241,21 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
   }, []);
 
   useEffect(() => {
+    const scheduleMidnightRefresh = () => {
+      const now = new Date();
+      const nextMidnight = new Date(now);
+      nextMidnight.setHours(24, 0, 0, 50);
+      const msUntilMidnight = Math.max(1000, nextMidnight.getTime() - now.getTime());
+      return setTimeout(() => {
+        setTodayStartMs(getStartOfTodayMs());
+        timerId = scheduleMidnightRefresh();
+      }, msUntilMidnight);
+    };
+    let timerId = scheduleMidnightRefresh();
+    return () => clearTimeout(timerId);
+  }, []);
+
+  useEffect(() => {
     if (!user || chatTargets.length === 0) {
       setUnreadCounts({});
       return;
@@ -261,7 +278,12 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
         const counts: Record<string, number> = {};
         snapshot.forEach((docSnap) => {
           const data = docSnap.data();
-          if (data.uid !== user.uid && data.read === false && typeof data.roomId === 'string') {
+          if (
+            data.uid !== user.uid &&
+            data.read === false &&
+            typeof data.roomId === 'string' &&
+            !isExpiredPeerMessage(data.roomId, data.createdAt, todayStartMs)
+          ) {
             counts[data.roomId] = (counts[data.roomId] || 0) + 1;
           }
         });
@@ -273,7 +295,7 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
     );
 
     return () => unsubscribe();
-  }, [user, chatTargets]);
+  }, [user, chatTargets, todayStartMs]);
 
   useEffect(() => {
     if (!user || !activeTarget) {
@@ -296,6 +318,12 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
 
         snapshot.forEach((docSnap) => {
           const data = docSnap.data();
+          if (isExpiredPeerMessage(activeTarget.roomId, data.createdAt, todayStartMs)) {
+            if (data.uid === user.uid) {
+              deleteDoc(doc(db, 'team_messages', docSnap.id)).catch(() => {});
+            }
+            return;
+          }
           msgs.push({ id: docSnap.id, ...data } as Message);
 
           if (data.read === false && data.uid !== user.uid) {
@@ -320,7 +348,7 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
     );
 
     return () => unsubscribe();
-  }, [user, activeTarget?.roomId]);
+  }, [user, activeTarget?.roomId, todayStartMs]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
