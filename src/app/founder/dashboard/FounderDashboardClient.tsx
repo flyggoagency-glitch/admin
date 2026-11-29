@@ -8,19 +8,14 @@ import {
   TrendingUp,
   FolderKanban,
   RefreshCw,
-  Wallet,
-  ArrowUpRight,
-  Plus
-} from 'lucide-react';
+    ArrowUpRight,
+  } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { db } from '@/lib/firebase';
 import { collection, doc, query, where, getDocs, getDoc, collectionGroup, updateDoc } from 'firebase/firestore';
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
 import Link from 'next/link';
 import { useModal } from '@/components/CustomModalProvider';
-import { fetchMetaStatus } from '@/lib/meta-client';
-import { formatCurrency, extractWalletBalance } from '@/lib/meta';
-import { AddFundsModal } from '@/components/ads/AddFundsModal';
 import { isAttendanceForDate, getAttendanceStatus, getAttendanceTime } from '@/lib/attendance';
 
 interface AttendanceRecord {
@@ -43,11 +38,6 @@ export default function FounderDashboard() {
   const [completedCount, setCompletedCount] = useState(0);
 
   const [totalFollowUps, setTotalFollowUps] = useState(0);
-
-  // Meta Ad Funds state (strictly Meta balance)
-  const [adWalletBalance, setAdWalletBalance] = useState<number>(0);
-  const [metaAccount, setMetaAccount] = useState<{ id: string; name: string } | null>(null);
-  const [isAddFundsOpen, setIsAddFundsOpen] = useState<boolean>(false);
 
   const currentDate = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -267,29 +257,7 @@ export default function FounderDashboard() {
       }
     };
 
-    const fetchMetaFund = async () => {
-      try {
-        const status = await fetchMetaStatus();
-        if (status && status.connected) {
-          const adWallet = status.walletBalance ?? extractWalletBalance(status.selectedAccount);
-          setAdWalletBalance(adWallet);
-          if (status.selectedAccount) {
-            setMetaAccount({
-              id: status.selectedAccount.account_id || status.selectedAccount.id,
-              name: status.selectedAccount.name,
-            });
-          }
-          return adWallet;
-        }
-        return 0;
-      } catch (err) {
-        console.error("Error fetching meta ad fund:", err);
-        return 0;
-      }
-    };
-
     await Promise.all([
-      fetchMetaFund(),
       fetchAttendance(),
       fetchProjects(),
       fetchMyTasks(),
@@ -386,67 +354,8 @@ export default function FounderDashboard() {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-        
-        {/* Total Fund Available (Meta Ads Only) */}
-        <div className="bg-card border border-border p-5 rounded-xl col-span-12 sm:col-span-6 lg:col-span-4 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-foreground">
-                  Total Fund Available
-                </h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 inline-flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  Meta Ads
-                </span>
-              </div>
-              <div className="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                <Wallet className="w-4 h-4" />
-              </div>
-            </div>
-
-            <div className="my-1.5">
-              <div className="text-3xl font-extrabold tracking-tight text-foreground font-mono">
-                {loading ? '₹—' : formatCurrency(adWalletBalance, 'INR')}
-              </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Available prepaid balance for Meta advertising
-              </p>
-            </div>
-          </div>
-
-          <div className="pt-3 mt-3 border-t border-border flex items-center justify-between gap-2">
-            <Link 
-              href="/founder/ads/accounts"
-              className="text-xs text-muted-foreground hover:text-foreground transition-colors truncate max-w-[150px] font-medium"
-              title="View Meta Ad Accounts"
-            >
-              Account: <span className="text-foreground font-semibold">{metaAccount?.name || 'Meta Ad Account'}</span>
-            </Link>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsAddFundsOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-500 transition-colors shadow-xs"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Add Funds
-              </button>
-              <Link
-                href="/founder/ads/payments"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border transition-colors"
-                title="View Payment History"
-              >
-                <span>Payments</span>
-                <ArrowUpRight className="w-3 h-3" />
-              </Link>
-            </div>
-          </div>
-        </div>
-
         {/* Team Attendance */}
-        <div className="bg-card border border-border p-5 rounded-xl col-span-12 sm:col-span-6 lg:col-span-3 shadow-sm flex flex-col justify-between">
+        <div className="bg-card border border-border p-5 rounded-xl col-span-12 sm:col-span-6 lg:col-span-6 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-2">
               <h2 className="text-sm font-semibold text-foreground">
@@ -483,7 +392,7 @@ export default function FounderDashboard() {
         </div>
 
         {/* Projects & Leads Health */}
-        <div className="bg-card border border-border p-5 rounded-xl col-span-12 lg:col-span-5 shadow-sm flex flex-col justify-between">
+        <div className="bg-card border border-border p-5 rounded-xl col-span-12 sm:col-span-6 lg:col-span-6 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-2">
               <h2 className="text-sm font-semibold text-foreground">
@@ -648,19 +557,6 @@ export default function FounderDashboard() {
           </div>
         </div>
       </div>
-
-      {/* Add Funds Modal */}
-      <AddFundsModal
-        isOpen={isAddFundsOpen}
-        onClose={() => setIsAddFundsOpen(false)}
-        accountId={metaAccount?.id || ''}
-        accountName={metaAccount?.name || 'Meta Ad Account'}
-        currentBalance={adWalletBalance}
-        currency="INR"
-        onSuccess={(newBalance) => {
-          setAdWalletBalance(newBalance);
-        }}
-      />
     </div>
   );
 }

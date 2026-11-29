@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LayoutDashboard, Users, FolderKanban, Settings, LogOut, Calendar, MessageSquare, History, BarChart2, ClipboardList, Wallet, ChevronDown, ChevronRight, Lock, PhoneCall, Megaphone } from 'lucide-react';
+import { LayoutDashboard, Users, FolderKanban, Settings, LogOut, Calendar, MessageSquare, History, BarChart2, ClipboardList, Wallet, ChevronDown, ChevronRight, Lock, PhoneCall } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged, User, signOut } from 'firebase/auth';
@@ -34,27 +34,15 @@ const navItems: NavItem[] = [
   { name: 'History', href: '/founder/history', icon: History },
   { name: 'Analyse', href: '/founder/analyse', icon: BarChart2 },
   { name: 'Team Chat', href: '/founder/chat', icon: MessageSquare, showBadge: true },
-  { 
+    { 
     name: 'Accounts', 
     icon: Wallet,
     requiresPin: true,
     subItems: [
       { name: 'Accounts', href: '/founder/accounts' },
       { name: 'Banking', href: '/founder/accounts/banking' },
-      { name: 'Money Stalk', href: '/founder/accounts/money-stalk' }, { name: 'Statistics', href: '/founder/accounts/statistics' }
-    ]
-  },
-  { 
-    name: 'Ad Management', 
-    icon: Megaphone,
-    subItems: [
-      { name: 'Overview', href: '/founder/ads' },
-      { name: 'Daily Diary', href: '/founder/ads/diary' },
-      { name: 'Campaigns', href: '/founder/ads/campaigns' },
-      { name: 'Payment History', href: '/founder/ads/payments' },
-      { name: 'Ad Accounts', href: '/founder/ads/accounts' },
-      { name: 'Reports', href: '/founder/ads/reports' },
-      { name: 'Settings', href: '/founder/ads/settings' },
+      { name: 'Money Stalk', href: '/founder/accounts/money-stalk' },
+      { name: 'Statistics', href: '/founder/accounts/statistics' }
     ]
   },
   { name: 'Settings', href: '/founder/settings', icon: Settings },
@@ -182,7 +170,7 @@ export function FounderSidebar() {
         <nav className="flex-1 px-4 py-4 space-y-1 overflow-y-auto hide-scrollbar">
           {navItems.map((item) => {
             const isActive = item.href ? (pathname === item.href || pathname.startsWith(`${item.href}/`)) : false;
-            const hasSubActive = item.subItems ? item.subItems.some(sub => pathname === sub.href || (sub.href !== '/founder/ads' && pathname.startsWith(`${sub.href}/`))) : false;
+            const hasSubActive = item.subItems ? item.subItems.some(sub => pathname === sub.href || (pathname.startsWith(`${sub.href}/`))) : false;
             const isExpanded = expandedMenus[item.name] !== undefined ? expandedMenus[item.name] : (hasSubActive || isActive);
             const Icon = item.icon;
             
