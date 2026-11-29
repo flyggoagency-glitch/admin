@@ -12,6 +12,7 @@ import { AttendanceProvider } from '@/components/AttendanceProvider';
 import { GlobalAttendanceModal } from '@/components/GlobalAttendanceModal';
 import { GlobalUpdateBlocker } from '@/components/GlobalUpdateBlocker';
 import { GlobalAuthGuard } from '@/components/GlobalAuthGuard';
+import { TelecallerFollowUpAlarm } from '@/components/TelecallerFollowUpAlarm';
 
 export default function TelecallerLayout({
   children,
@@ -82,6 +83,7 @@ export default function TelecallerLayout({
       <GlobalAttendanceModal />
       <GlobalUpdateBlocker />
       <GlobalAuthGuard />
+      <TelecallerFollowUpAlarm />
     </AttendanceProvider>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from 'react';
-import { PhoneCall, Plus, Search, X, Loader2, Check, Trash2, AlertCircle } from 'lucide-react';
+import { PhoneCall, Plus, Search, X, Loader2, Check, Trash2, AlertCircle, Calendar } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { db, auth } from '@/lib/firebase';
 import { collection, addDoc, query, where, onSnapshot, serverTimestamp, doc, updateDoc, deleteDoc, getDocs } from 'firebase/firestore';
@@ -31,6 +31,12 @@ export default function TelecallerLeadsPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [userEmail, setUserEmail] = useState<string | null>(null);
+
+  // Schedule Meeting Modal state
+  const [meetingModalLead, setMeetingModalLead] = useState<Lead | null>(null);
+  const [meetingDate, setMeetingDate] = useState('');
+  const [meetingError, setMeetingError] = useState('');
+  const [isUpdatingMeeting, setIsUpdatingMeeting] = useState(false);
 
   // Form states
   const [formData, setFormData] = useState({
@@ -117,6 +123,37 @@ export default function TelecallerLeadsPage() {
     const hh = String(now.getHours()).padStart(2, '0');
     const min = String(now.getMinutes()).padStart(2, '0');
     return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+  };
+
+  const handleScheduleMeeting = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!meetingModalLead || isUpdatingMeeting) return;
+    setMeetingError('');
+
+    if (!meetingDate) {
+      setMeetingError('Please select a meeting date and time.');
+      return;
+    }
+
+    const selectedTime = new Date(meetingDate).getTime();
+    if (Number.isNaN(selectedTime) || selectedTime <= Date.now()) {
+      setMeetingError('Please select a future date and time.');
+      return;
+    }
+
+    setIsUpdatingMeeting(true);
+    try {
+      await updateDoc(doc(db, 'leads', meetingModalLead.id), {
+        status: 'Meeting Scheduled',
+        followUpDate: meetingDate
+      });
+      setMeetingModalLead(null);
+      setMeetingDate('');
+    } catch (err: any) {
+      setMeetingError(err.message || 'Failed to schedule meeting.');
+    } finally {
+      setIsUpdatingMeeting(false);
+    }
   };
 
   const handleAddLead = async (e: React.FormEvent) => {
@@ -336,7 +373,7 @@ export default function TelecallerLeadsPage() {
                       `}>
                         {lead.status}
                       </span>
-                      {lead.status === 'Follow-up' && lead.followUpDate && (
+                      {(lead.status === 'Follow-up' || lead.status === 'Meeting Scheduled') && lead.followUpDate && (
                         <span className="text-[11px] text-muted-foreground ml-1">
                           {formatToDDMMYYYY(new Date(lead.followUpDate), true)}
                         </span>
@@ -349,13 +386,26 @@ export default function TelecallerLeadsPage() {
                   <td className="px-6 py-4 text-right">
                     <div className="flex items-center justify-end gap-2">
                       {lead.status !== 'Converted' && lead.status !== 'Pending Conversion' && (
-                        <button
-                          onClick={() => setConfirmAction({ type: 'convert', leadId: lead.id })}
-                          className="p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 rounded-md transition-colors"
-                          title="Request Conversion Approval"
-                        >
-                          <Check className="w-4 h-4" />
-                        </button>
+                        <>
+                          <button
+                            onClick={() => {
+                              setMeetingModalLead(lead);
+                              setMeetingDate(lead.followUpDate || '');
+                              setMeetingError('');
+                            }}
+                            className="p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-md transition-colors"
+                            title="Change to Meeting Scheduled"
+                          >
+                            <Calendar className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => setConfirmAction({ type: 'convert', leadId: lead.id })}
+                            className="p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 rounded-md transition-colors"
+                            title="Request Conversion Approval"
+                          >
+                            <Check className="w-4 h-4" />
+                          </button>
+                        </>
                       )}
                       <button
                         onClick={() => setConfirmAction({ type: 'delete', leadId: lead.id })}
@@ -574,6 +624,83 @@ export default function TelecallerLeadsPage() {
                     ) : (
                       'Save Lead'
                     )}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Schedule Meeting Modal */}
+      <AnimatePresence>
+        {meetingModalLead && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-background/80 backdrop-blur-sm"
+              onClick={() => !isUpdatingMeeting && setMeetingModalLead(null)}
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="relative bg-card border border-border rounded-2xl w-full max-w-md shadow-2xl overflow-hidden z-10 p-6"
+            >
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="text-lg font-bold text-foreground">Schedule Meeting</h3>
+                <button
+                  type="button"
+                  onClick={() => !isUpdatingMeeting && setMeetingModalLead(null)}
+                  className="p-1.5 hover:bg-secondary rounded-full transition-colors"
+                >
+                  <X className="w-4 h-4 text-muted-foreground" />
+                </button>
+              </div>
+              <p className="text-sm text-muted-foreground mb-4">
+                Set a meeting time for <span className="font-semibold text-foreground">{meetingModalLead.name}</span> ({meetingModalLead.phone}).
+              </p>
+
+              <form onSubmit={handleScheduleMeeting} className="space-y-4">
+                {meetingError && (
+                  <div className="p-3 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded-lg text-sm font-medium border border-red-200 dark:border-red-900/50">
+                    {meetingError}
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium text-foreground">
+                    Meeting Date &amp; Time <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="datetime-local"
+                    min={getMinDateTimeLocal()}
+                    required
+                    value={meetingDate}
+                    onChange={(e) => {
+                      setMeetingError('');
+                      setMeetingDate(e.target.value);
+                    }}
+                    className="w-full bg-background border border-border rounded-lg py-2.5 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+                <div className="flex justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    disabled={isUpdatingMeeting}
+                    onClick={() => setMeetingModalLead(null)}
+                    className="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isUpdatingMeeting}
+                    className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 disabled:opacity-60"
+                  >
+                    {isUpdatingMeeting && <Loader2 className="w-4 h-4 animate-spin" />}
+                    Save Meeting
                   </button>
                 </div>
               </form>
