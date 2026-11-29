@@ -330,16 +330,16 @@ export default function ProjectAssignmentsPage() {
 
       <AnimatePresence>
         {showModal && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
             <motion.div 
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-card border border-border p-6 rounded-2xl shadow-2xl max-w-xl w-full my-8"
+              className="bg-card border border-border p-5 rounded-2xl shadow-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto"
             >
-              <h2 className="text-xl font-bold text-foreground mb-4">Assign New Project</h2>
+              <h2 className="text-lg font-bold text-foreground mb-3">Assign New Project</h2>
               
-              <form onSubmit={handleCreateProject} className="space-y-4">
+              <form onSubmit={handleCreateProject} className="space-y-3">
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-foreground mb-1">Project Title</label>
@@ -417,69 +417,69 @@ export default function ProjectAssignmentsPage() {
                   )}
                 </div>
 
-                <div className="border-t border-border pt-4 mt-2">
-                  <h3 className="text-sm font-bold text-muted-foreground uppercase tracking-wider mb-3">Domain Information</h3>
-                  <div className="flex gap-4 mb-4">
+                <div className="border-t border-border pt-3">
+                  <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">Domain Information</h3>
+                  <div className="flex gap-4">
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input type="radio" name="domainOption" value="Provided by Client" checked={domainOption === 'Provided by Client'} onChange={(e) => setDomainOption(e.target.value)} className="w-4 h-4 text-foreground border-border focus:ring-ring" />
-                      <span className="text-sm font-medium text-foreground">Domain provided by client</span>
+                      <span className="text-xs font-medium text-foreground">Domain provided by client</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input type="radio" name="domainOption" value="Created by Flyggo" checked={domainOption === 'Created by Flyggo'} onChange={(e) => setDomainOption(e.target.value)} className="w-4 h-4 text-foreground border-border focus:ring-ring" />
-                      <span className="text-sm font-medium text-foreground">Domain created by Flyggo</span>
+                      <span className="text-xs font-medium text-foreground">Domain created by Flyggo</span>
                     </label>
                   </div>
                 </div>
 
-                <div className="border-t border-border pt-4 mt-2">
-                  <h3 className="text-sm font-bold text-muted-foreground uppercase tracking-wider mb-3">Client Credentials (Secure)</h3>
-                  <div className="grid grid-cols-2 gap-4 mb-4">
+                <div className="border-t border-border pt-3">
+                  <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">Client Credentials (Secure)</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                      <label className="block text-sm font-medium text-foreground mb-1">Client Email</label>
-                      <input type="email" value={clientEmail} onChange={e => setClientEmail(e.target.value)} className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="client@domain.com" />
+                      <label className="block text-xs font-medium text-foreground mb-1">Client Email</label>
+                      <input type="email" value={clientEmail} onChange={e => setClientEmail(e.target.value)} className="w-full bg-background border border-border rounded-lg py-1.5 px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="client@domain.com" />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-foreground mb-1">Client Password</label>
-                      <input type="text" value={clientPassword} onChange={e => setClientPassword(e.target.value)} className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="Password for resources" />
+                      <label className="block text-xs font-medium text-foreground mb-1">Client Password</label>
+                      <input type="text" value={clientPassword} onChange={e => setClientPassword(e.target.value)} className="w-full bg-background border border-border rounded-lg py-1.5 px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="Password" />
                     </div>
-                    <div className="col-span-2">
-                      <label className="block text-sm font-medium text-foreground mb-1">Contact Number</label>
-                      <input type="text" value={clientContact} onChange={e => setClientContact(e.target.value)} className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="+1 (555) 000-0000" />
+                    <div>
+                      <label className="block text-xs font-medium text-foreground mb-1">Contact Number</label>
+                      <input type="text" value={clientContact} onChange={e => setClientContact(e.target.value)} className="w-full bg-background border border-border rounded-lg py-1.5 px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="+91 ..." />
                     </div>
                   </div>
                 </div>
 
-                <div className="border-t border-border pt-4 mt-2 bg-secondary/30 p-4 rounded-xl border-dashed">
-                  <h3 className="text-sm font-bold text-foreground uppercase tracking-wider mb-3 flex items-center gap-2">
-                    <Briefcase className="w-4 h-4" />
+                <div className="border border-border bg-secondary/30 p-3 rounded-xl border-dashed">
+                  <h3 className="text-xs font-bold text-foreground uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                    <Briefcase className="w-3.5 h-3.5" />
                     Financial Details (Founder Only)
                   </h3>
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-sm font-medium text-foreground mb-1">Total Project Amount</label>
+                      <label className="block text-xs font-medium text-foreground mb-1">Total Project Amount</label>
                       <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-medium">₹</span>
-                        <input type="number" value={totalAmount} onChange={e => setTotalAmount(e.target.value)} required min="0" className="w-full bg-background border border-border rounded-lg py-2 pl-7 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="0" />
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm font-medium">₹</span>
+                        <input type="number" value={totalAmount} onChange={e => setTotalAmount(e.target.value)} required min="0" className="w-full bg-background border border-border rounded-lg py-1.5 pl-7 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="0" />
                       </div>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-foreground mb-1">Advance Collected</label>
+                      <label className="block text-xs font-medium text-foreground mb-1">Advance Collected</label>
                       <div className="relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-medium">₹</span>
-                        <input type="number" value={advanceAmount} onChange={e => setAdvanceAmount(e.target.value)} required min="0" className="w-full bg-background border border-border rounded-lg py-2 pl-7 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="0" />
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm font-medium">₹</span>
+                        <input type="number" value={advanceAmount} onChange={e => setAdvanceAmount(e.target.value)} required min="0" className="w-full bg-background border border-border rounded-lg py-1.5 pl-7 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="0" />
                       </div>
                     </div>
                   </div>
                 </div>
 
-                <div className="border-t border-border pt-4 mt-2">
-                  <label className="block text-sm font-medium text-foreground mb-1">Project Details / Brief</label>
+                <div className="border-t border-border pt-3">
+                  <label className="block text-xs font-medium text-foreground mb-1">Project Details / Brief</label>
                   <textarea 
                     value={projectDetails} 
                     onChange={e => setProjectDetails(e.target.value)} 
                     required 
-                    rows={4}
-                    className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none" 
+                    rows={2}
+                    className="w-full bg-background border border-border rounded-lg py-1.5 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none" 
                     placeholder="Describe the project requirements..." 
                   />
                 </div>
