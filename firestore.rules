@@ -1,0 +1,599 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: users
+// Document ID: {userId} (Firebase Auth UID)
+// Fields:
+//   - email: string (optional, valid email, max 150)
+//   - name: string (optional, max 100)
+//   - role: string (optional, 'Founder'|'founder'|'Developer'|'developer'|'Telecaller'|'telecaller'|'Member'|'member')
+//   - profilePicUrl: string (optional, max 1000)
+//   - phone: string (optional, max 30)
+//   - dob: string (optional, max 30)
+//   - accountsPin: string (optional, max 20)
+//   - bankOpeningBalance: number (optional)
+//   - lastAttendanceDate: string (optional, max 30)
+//   - lastAttendanceStatus: string (optional, max 30)
+//   - lastCheckInTime: string (optional, max 30)
+//   - lastTask: string (optional, max 200)
+//   - lastDescription: string (optional, max 2000)
+//   - lastAttendanceTimestamp: number (optional)
+//   - updatedAt: timestamp|number (optional)
+//   - createdAt: timestamp|number (optional)
+//
+// Subcollection: users/{userId}/attendance/{docId}
+// Fields:
+//   - task: string (optional, max 200)
+//   - description: string (optional, max 2000)
+//   - timestamp: number|timestamp (optional)
+//   - timeString: string (optional, max 30)
+//   - checkInTime: string (optional, max 30)
+//   - checkOutTime: string (optional, max 30)
+//   - isLate: bool (optional)
+//   - isEarlySignOut: bool (optional)
+//   - earlyReason: string (optional, max 500)
+//   - workNote: string (optional, max 2000)
+//   - status: string (optional, 'Present'|'Late'|'Absent'|'Half Day'|'Leave'|'Holiday')
+//   - date: string (optional, max 30)
+//   - dateId: string (optional, max 30)
+//   - isoDate: string (optional, max 30)
+//   - unpaddedDate: string (optional, max 30)
+//   - email: string (optional, max 150)
+//   - uid: string (optional, must match userId)
+//   - role: string (optional, max 30)
+//   - updatedAt: timestamp|number (optional)
+//   - createdAt: timestamp|number (optional)
+//
+// Subcollection: users/{userId}/tasks/{taskId}
+// Fields:
+//   - title: string (required, 1..500)
+//   - completed: bool (optional)
+//   - createdAt: number|timestamp (required, immutable)
+//   - updatedAt: number|timestamp (optional)
+//
+// Subcollection: users/{userId}/accounts_ledger/{entryId}
+// Fields:
+//   - name: string (optional, max 300)
+//   - projectName: string (optional, max 300)
+//   - type: string (required, 1..50)
+//   - amount: number (optional, >= 0)
+//   - totalAmount: number (optional, >= 0)
+//   - advanceAmount: number (optional, >= 0)
+//   - createdAt: number|timestamp (required, immutable)
+//
+// Collection: team_members
+// Document ID: {memberId} (auto-generated)
+// Fields:
+//   - name: string (required, 1..100)
+//   - email: string (required, valid email, max 150)
+//   - role: string (required, 1..50)
+//   - status: string (required, 'Active'|'Suspended'|'Blocked'|'Inactive'|'active'|'suspended'|'blocked'|'inactive')
+//   - uid: string (optional, max 128)
+//   - dob: string (optional, max 30)
+//   - phone: string (optional, max 30)
+//   - profilePicUrl: string (optional, max 1000)
+//   - updateRequested: bool (optional)
+//   - updateHistory: list (optional, max 100 items)
+//   - lastAttendanceDate: string (optional, max 30)
+//   - lastAttendanceStatus: string (optional, max 30)
+//   - lastCheckInTime: string (optional, max 30)
+//   - lastTask: string (optional, max 200)
+//   - lastDescription: string (optional, max 2000)
+//   - lastAttendanceTimestamp: number (optional)
+//   - updatedAt: timestamp|number (optional)
+//
+// Collection: teams
+// Document ID: {teamId} (auto-generated)
+// Fields:
+//   - name: string (required, 1..100)
+//   - memberEmails: list (required, max 100 emails)
+//   - createdAt: timestamp|number (optional)
+//   - updatedAt: timestamp|number (optional)
+//
+// Collection: team_messages
+// Document ID: {msgId} (auto-generated)
+// Fields:
+//   - text: string (required, 1..10000)
+//   - uid: string (required, immutable)
+//   - roomId: string (required, 1..300, immutable)
+//   - createdAt: timestamp|number (required, immutable)
+//   - senderName: string (optional, max 100)
+//   - senderRole: string (optional, max 50)
+//   - senderPicUrl: string (optional, max 1000)
+//   - read: bool (optional)
+//   - actionText: string (optional, max 100)
+//   - actionUrl: string (optional, max 500)
+//   - leadId: string (optional, max 100)
+//   - conversionStatus: string (optional, 'accepted'|'rejected')
+//
+// Collection: leads
+// Document ID: {leadId} (auto-generated)
+// Fields:
+//   - name: string (required, 1..150)
+//   - phone: string (required, 1..30)
+//   - status: string (required, 'Follow-up'|'Meeting Scheduled'|'Pending Conversion'|'Converted'|'Dead'|'Not Interested'|'No Answer'|'Interested'|'New')
+//   - notes: string (optional, max 2000)
+//   - followUpDate: string (optional, max 50)
+//   - createdBy: string (required, email, immutable for non-founder)
+//   - createdAt: timestamp|number (required, immutable)
+//   - completedAt: timestamp|number (optional)
+//   - updatedAt: timestamp|number (optional)
+//
+// Collection: projects
+// Document ID: {projectId} (auto-generated)
+// Fields:
+//   - name: string (required, 1..200)
+//   - assignee: string (required, max 150)
+//   - status: string (required, 'Assigned'|'In Progress'|'Pending Team Verification'|'Completed'|'On Hold'|'Cancelled')
+//   - createdAt: number|timestamp (required, immutable)
+//   - clientContact: string (optional, max 50)
+//   - clientEmail: string (optional, max 150)
+//   - clientPassword: string (optional, max 150)
+//   - projectDetails: string (optional, max 5000)
+//   - domainOption: string (optional, max 100)
+//   - clientSource: string (optional, max 100)
+//   - sourceTelecaller: string (optional, max 150)
+//   - sourceTelecallerName: string (optional, max 150)
+//   - totalAmount: number (optional, >= 0)
+//   - advanceAmount: number (optional, >= 0)
+//   - paymentStatus: string (optional, 'Paid'|'Partial'|'Unpaid')
+//   - lastSavedStep: number (optional, 0..10)
+//   - progress: number (optional, 0..100)
+//   - stepTimestamps: map (optional, max 15 entries)
+//   - liveUrl: string (optional, max 1000)
+//   - githubLink: string (optional, max 1000)
+//   - completedAt: number|timestamp (optional)
+//   - updatedAt: number|timestamp (optional)
+//
+// Collection: holidays
+// Document ID: {holidayId} (YYYY-MM-DD)
+// Fields:
+//   - isHoliday: bool (required)
+//   - date: string (required, 1..30)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny at root
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isFounderEmail() {
+      return isAuthenticated() &&
+             request.auth.token.email != null &&
+             request.auth.token.email.lower() in ['founder@flyggo.in', 'founder@flyggo.com'];
+    }
+
+    function isFounder() {
+      return isFounderEmail() ||
+             (isAuthenticated() &&
+              exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['Founder', 'founder']);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+             (request.resource.data[field] is string &&
+              request.resource.data[field].size() >= minLen &&
+              request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalBool(field) {
+      return !(field in request.resource.data) || request.resource.data[field] is bool;
+    }
+
+    function isValidOptionalNonNegNumber(field) {
+      return !(field in request.resource.data) ||
+             (request.resource.data[field] is number && request.resource.data[field] >= 0);
+    }
+
+    function isValidTimestampOrNumber(val) {
+      return val is timestamp || val is number;
+    }
+
+    function isValidOptionalTimestampOrNumber(field) {
+      return !(field in request.resource.data) || isValidTimestampOrNumber(request.resource.data[field]);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() <= 150 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // Check if authenticated user is a participant in team_messages roomId
+    function isRoomParticipant(roomId) {
+      return isAuthenticated() &&
+             roomId is string &&
+             request.auth.token.email != null &&
+             (
+               // Direct message with founder: "${founderUid}_${email}"
+               (roomId.split('_').size() == 2 &&
+                (roomId.split('_')[0] == request.auth.uid ||
+                 roomId.split('_')[1].lower() == request.auth.token.email.lower())) ||
+               // Team group chat: "team_${teamId}"
+               (roomId.matches('^team_.+$') &&
+                exists(/databases/$(database)/documents/teams/$(roomId[5:])) &&
+                request.auth.token.email.lower() in get(/databases/$(database)/documents/teams/$(roomId[5:])).data.memberEmails) ||
+               // Peer direct chat: "peer_${emailA}_${emailB}"
+               (roomId.matches('^peer_.+_.+$') &&
+                request.auth.token.email.lower() in roomId.lower().split('_'))
+             );
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields([
+               'email', 'name', 'role', 'profilePicUrl', 'phone', 'dob',
+               'accountsPin', 'bankOpeningBalance',
+               'lastAttendanceDate', 'lastAttendanceStatus', 'lastCheckInTime',
+               'lastTask', 'lastDescription', 'lastAttendanceTimestamp',
+               'updatedAt', 'createdAt'
+             ]) &&
+             isValidOptionalString('email', 0, 150) &&
+             isValidOptionalString('name', 0, 100) &&
+             (!('role' in data) || data.role in ['Founder', 'founder', 'Developer', 'developer', 'Telecaller', 'telecaller', 'Member', 'member']) &&
+             isValidOptionalString('profilePicUrl', 0, 1000) &&
+             isValidOptionalString('phone', 0, 30) &&
+             isValidOptionalString('dob', 0, 30) &&
+             isValidOptionalString('accountsPin', 0, 20) &&
+             (!('bankOpeningBalance' in data) || data.bankOpeningBalance is number) &&
+             isValidOptionalString('lastAttendanceDate', 0, 30) &&
+             isValidOptionalString('lastAttendanceStatus', 0, 30) &&
+             isValidOptionalString('lastCheckInTime', 0, 30) &&
+             isValidOptionalString('lastTask', 0, 200) &&
+             isValidOptionalString('lastDescription', 0, 2000) &&
+             (!('lastAttendanceTimestamp' in data) || data.lastAttendanceTimestamp is number) &&
+             isValidOptionalTimestampOrNumber('updatedAt') &&
+             isValidOptionalTimestampOrNumber('createdAt');
+    }
+
+    function isValidAttendance(data, userId) {
+      return hasOnlyAllowedFields([
+               'task', 'description', 'timestamp', 'timeString',
+               'checkInTime', 'checkOutTime', 'isLate', 'isEarlySignOut',
+               'earlyReason', 'workNote', 'status', 'date', 'dateId',
+               'isoDate', 'unpaddedDate', 'email', 'uid', 'role',
+               'updatedAt', 'createdAt'
+             ]) &&
+             isValidOptionalString('task', 0, 200) &&
+             isValidOptionalString('description', 0, 2000) &&
+             isValidOptionalTimestampOrNumber('timestamp') &&
+             isValidOptionalString('timeString', 0, 30) &&
+             isValidOptionalString('checkInTime', 0, 30) &&
+             isValidOptionalString('checkOutTime', 0, 30) &&
+             isValidOptionalBool('isLate') &&
+             isValidOptionalBool('isEarlySignOut') &&
+             isValidOptionalString('earlyReason', 0, 500) &&
+             isValidOptionalString('workNote', 0, 2000) &&
+             (!('status' in data) || data.status in ['Present', 'Late', 'Absent', 'Half Day', 'Leave', 'Holiday']) &&
+             isValidOptionalString('date', 0, 30) &&
+             isValidOptionalString('dateId', 0, 30) &&
+             isValidOptionalString('isoDate', 0, 30) &&
+             isValidOptionalString('unpaddedDate', 0, 30) &&
+             isValidOptionalString('email', 0, 150) &&
+             (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
+             isValidOptionalString('role', 0, 30) &&
+             isValidOptionalTimestampOrNumber('updatedAt') &&
+             isValidOptionalTimestampOrNumber('createdAt');
+    }
+
+    function isValidUserTask(data) {
+      return hasRequiredFields(['title', 'createdAt']) &&
+             hasOnlyAllowedFields(['title', 'completed', 'createdAt', 'updatedAt']) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 500 &&
+             isValidOptionalBool('completed') &&
+             isValidTimestampOrNumber(data.createdAt) &&
+             isValidOptionalTimestampOrNumber('updatedAt');
+    }
+
+    function isValidLedgerEntry(data) {
+      return hasRequiredFields(['type', 'createdAt']) &&
+             hasOnlyAllowedFields(['name', 'projectName', 'type', 'amount', 'totalAmount', 'advanceAmount', 'createdAt']) &&
+             isValidOptionalString('name', 0, 300) &&
+             isValidOptionalString('projectName', 0, 300) &&
+             data.type is string && data.type.size() >= 1 && data.type.size() <= 50 &&
+             isValidOptionalNonNegNumber('amount') &&
+             isValidOptionalNonNegNumber('totalAmount') &&
+             isValidOptionalNonNegNumber('advanceAmount') &&
+             isValidTimestampOrNumber(data.createdAt);
+    }
+
+    function isValidTeamMember(data) {
+      return hasRequiredFields(['name', 'email', 'role', 'status']) &&
+             hasOnlyAllowedFields([
+               'name', 'email', 'role', 'status', 'uid', 'dob', 'phone', 'profilePicUrl',
+               'updateRequested', 'updateHistory',
+               'lastAttendanceDate', 'lastAttendanceStatus', 'lastCheckInTime',
+               'lastTask', 'lastDescription', 'lastAttendanceTimestamp', 'updatedAt'
+             ]) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             isValidEmail(data.email) &&
+             data.role is string && data.role.size() >= 1 && data.role.size() <= 50 &&
+             data.status in ['Active', 'Suspended', 'Blocked', 'Inactive', 'active', 'suspended', 'blocked', 'inactive'] &&
+             isValidOptionalString('uid', 0, 128) &&
+             isValidOptionalString('dob', 0, 30) &&
+             isValidOptionalString('phone', 0, 30) &&
+             isValidOptionalString('profilePicUrl', 0, 1000) &&
+             isValidOptionalBool('updateRequested') &&
+             (!('updateHistory' in data) || isValidList(data.updateHistory, 100)) &&
+             isValidOptionalString('lastAttendanceDate', 0, 30) &&
+             isValidOptionalString('lastAttendanceStatus', 0, 30) &&
+             isValidOptionalString('lastCheckInTime', 0, 30) &&
+             isValidOptionalString('lastTask', 0, 200) &&
+             isValidOptionalString('lastDescription', 0, 2000) &&
+             (!('lastAttendanceTimestamp' in data) || data.lastAttendanceTimestamp is number) &&
+             isValidOptionalTimestampOrNumber('updatedAt');
+    }
+
+    function isValidTeam(data) {
+      return hasRequiredFields(['name', 'memberEmails']) &&
+             hasOnlyAllowedFields(['name', 'memberEmails', 'createdAt', 'updatedAt']) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             isValidList(data.memberEmails, 100) &&
+             isValidOptionalTimestampOrNumber('createdAt') &&
+             isValidOptionalTimestampOrNumber('updatedAt');
+    }
+
+    function isValidTeamMessage(data) {
+      return hasRequiredFields(['text', 'uid', 'roomId', 'createdAt']) &&
+             hasOnlyAllowedFields([
+               'text', 'uid', 'roomId', 'createdAt',
+               'senderName', 'senderRole', 'senderPicUrl',
+               'read', 'actionText', 'actionUrl', 'leadId', 'conversionStatus'
+             ]) &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 10000 &&
+             data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.roomId is string && data.roomId.size() >= 1 && data.roomId.size() <= 300 &&
+             isValidTimestampOrNumber(data.createdAt) &&
+             isValidOptionalString('senderName', 0, 100) &&
+             isValidOptionalString('senderRole', 0, 50) &&
+             isValidOptionalString('senderPicUrl', 0, 1000) &&
+             isValidOptionalBool('read') &&
+             isValidOptionalString('actionText', 0, 100) &&
+             isValidOptionalString('actionUrl', 0, 500) &&
+             isValidOptionalString('leadId', 0, 100) &&
+             (!('conversionStatus' in data) || data.conversionStatus in ['accepted', 'rejected']);
+    }
+
+    function isValidLead(data) {
+      return hasRequiredFields(['name', 'phone', 'status', 'createdBy', 'createdAt']) &&
+             hasOnlyAllowedFields([
+               'name', 'phone', 'status', 'notes', 'followUpDate',
+               'createdBy', 'createdAt', 'completedAt', 'updatedAt'
+             ]) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+             data.phone is string && data.phone.size() >= 1 && data.phone.size() <= 30 &&
+             data.status in ['Follow-up', 'Meeting Scheduled', 'Pending Conversion', 'Converted', 'Dead', 'Not Interested', 'No Answer', 'Interested', 'New'] &&
+             isValidOptionalString('notes', 0, 2000) &&
+             isValidOptionalString('followUpDate', 0, 50) &&
+             isValidEmail(data.createdBy) &&
+             isValidTimestampOrNumber(data.createdAt) &&
+             isValidOptionalTimestampOrNumber('completedAt') &&
+             isValidOptionalTimestampOrNumber('updatedAt');
+    }
+
+    function isValidProject(data) {
+      return hasRequiredFields(['name', 'assignee', 'status', 'createdAt']) &&
+             hasOnlyAllowedFields([
+               'name', 'assignee', 'status', 'createdAt',
+               'clientContact', 'clientEmail', 'clientPassword', 'projectDetails',
+               'domainOption', 'clientSource', 'sourceTelecaller', 'sourceTelecallerName',
+               'totalAmount', 'advanceAmount', 'paymentStatus',
+               'lastSavedStep', 'progress', 'stepTimestamps', 'liveUrl', 'githubLink',
+               'completedAt', 'updatedAt'
+             ]) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+             data.assignee is string && data.assignee.size() >= 1 && data.assignee.size() <= 150 &&
+             data.status in ['Assigned', 'In Progress', 'Pending Team Verification', 'Completed', 'On Hold', 'Cancelled'] &&
+             isValidTimestampOrNumber(data.createdAt) &&
+             isValidOptionalString('clientContact', 0, 50) &&
+             isValidOptionalString('clientEmail', 0, 150) &&
+             isValidOptionalString('clientPassword', 0, 150) &&
+             isValidOptionalString('projectDetails', 0, 5000) &&
+             isValidOptionalString('domainOption', 0, 100) &&
+             isValidOptionalString('clientSource', 0, 100) &&
+             isValidOptionalString('sourceTelecaller', 0, 150) &&
+             isValidOptionalString('sourceTelecallerName', 0, 150) &&
+             isValidOptionalNonNegNumber('totalAmount') &&
+             isValidOptionalNonNegNumber('advanceAmount') &&
+             (!('paymentStatus' in data) || data.paymentStatus in ['Paid', 'Partial', 'Unpaid']) &&
+             (!('lastSavedStep' in data) || (data.lastSavedStep is number && data.lastSavedStep >= 0 && data.lastSavedStep <= 10)) &&
+             (!('progress' in data) || (data.progress is number && data.progress >= 0 && data.progress <= 100)) &&
+             (!('stepTimestamps' in data) || (data.stepTimestamps is map && data.stepTimestamps.keys().size() <= 15)) &&
+             isValidOptionalString('liveUrl', 0, 1000) &&
+             isValidOptionalString('githubLink', 0, 1000) &&
+             isValidOptionalTimestampOrNumber('completedAt') &&
+             isValidOptionalTimestampOrNumber('updatedAt');
+    }
+
+    function isValidHoliday(data) {
+      return hasRequiredFields(['isHoliday', 'date']) &&
+             hasOnlyAllowedFields(['isHoliday', 'date']) &&
+             data.isHoliday is bool &&
+             data.date is string && data.date.size() >= 1 && data.date.size() <= 30;
+    }
+
+    // ===============================================================
+    // Collection Group Rules
+    // ===============================================================
+
+    // Founder can query all attendance records across all users via collectionGroup('attendance')
+    match /{path=**}/attendance/{docId} {
+      allow read: if isFounder();
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isFounder();
+      allow create: if isOwner(userId) &&
+                       isValidUser(request.resource.data) &&
+                       (isFounderEmail() || !('role' in request.resource.data) || !(request.resource.data.role in ['Founder', 'founder']));
+      allow update: if (isOwner(userId) || isFounder()) &&
+                       isValidUser(request.resource.data) &&
+                       (isFounderEmail() ||
+                        !('role' in request.resource.data) ||
+                        !(request.resource.data.role in ['Founder', 'founder']) ||
+                        ('role' in resource.data && request.resource.data.role == resource.data.role));
+      allow delete: if isOwner(userId) || isFounder();
+
+      match /attendance/{docId} {
+        allow read: if isOwner(userId) || isFounder();
+        allow create, update: if (isOwner(userId) || isFounder()) && isValidAttendance(request.resource.data, userId);
+        allow delete: if isOwner(userId) || isFounder();
+      }
+
+      match /tasks/{taskId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidUserTask(request.resource.data);
+        allow update: if isOwner(userId) &&
+                         isValidUserTask(request.resource.data) &&
+                         areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(userId);
+      }
+
+      match /accounts_ledger/{entryId} {
+        allow read: if isOwner(userId) || isFounder();
+        allow create: if (isOwner(userId) || isFounder()) && isValidLedgerEntry(request.resource.data);
+        allow update: if (isOwner(userId) || isFounder()) &&
+                         isValidLedgerEntry(request.resource.data) &&
+                         areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(userId) || isFounder();
+      }
+    }
+
+    match /team_members/{memberId} {
+      allow read: if isAuthenticated();
+      allow create: if isFounder() && isValidTeamMember(request.resource.data);
+      allow update: if isValidTeamMember(request.resource.data) &&
+                       (isFounder() ||
+                        (isAuthenticated() &&
+                         request.auth.token.email != null &&
+                         resource.data.email.lower() == request.auth.token.email.lower() &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                           'uid', 'lastAttendanceDate', 'lastAttendanceStatus', 'lastCheckInTime',
+                           'lastTask', 'lastDescription', 'lastAttendanceTimestamp', 'updatedAt',
+                           'profilePicUrl', 'updateRequested', 'updateHistory'
+                         ]) &&
+                         (!('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid)));
+      allow delete: if isFounder();
+    }
+
+    match /teams/{teamId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isFounder() && isValidTeam(request.resource.data);
+      allow delete: if isFounder();
+    }
+
+    match /team_messages/{msgId} {
+      allow read: if isFounder() ||
+                     (isAuthenticated() &&
+                      (resource.data.uid == request.auth.uid ||
+                       isRoomParticipant(resource.data.roomId)));
+      allow create: if isValidTeamMessage(request.resource.data) &&
+                       (isFounder() ||
+                        (isAuthenticated() &&
+                         request.resource.data.uid == request.auth.uid &&
+                         isRoomParticipant(request.resource.data.roomId)));
+      allow update: if isValidTeamMessage(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['uid', 'roomId', 'createdAt']) &&
+                       (isFounder() ||
+                        (isAuthenticated() && resource.data.uid == request.auth.uid) ||
+                        (isRoomParticipant(resource.data.roomId) &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) &&
+                         request.resource.data.read == true));
+      allow delete: if isFounder() || (isAuthenticated() && resource.data.uid == request.auth.uid);
+    }
+
+    match /leads/{leadId} {
+      allow read: if isFounder() ||
+                     (isAuthenticated() &&
+                      request.auth.token.email != null &&
+                      resource.data.createdBy == request.auth.token.email);
+      allow create: if isValidLead(request.resource.data) &&
+                       (isFounder() ||
+                        (isAuthenticated() &&
+                         request.auth.token.email != null &&
+                         request.resource.data.createdBy == request.auth.token.email));
+      allow update: if isValidLead(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['createdAt']) &&
+                       (isFounder() ||
+                        (isAuthenticated() &&
+                         request.auth.token.email != null &&
+                         resource.data.createdBy == request.auth.token.email &&
+                         areImmutableFieldsUnchanged(['createdBy'])));
+      allow delete: if isFounder() ||
+                       (isAuthenticated() &&
+                        request.auth.token.email != null &&
+                        resource.data.createdBy == request.auth.token.email);
+    }
+
+    match /projects/{projectId} {
+      allow read: if isFounder() ||
+                     (isAuthenticated() &&
+                      request.auth.token.email != null &&
+                      resource.data.assignee == request.auth.token.email);
+      allow create: if isFounder() && isValidProject(request.resource.data);
+      allow update: if isValidProject(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['createdAt']) &&
+                       (isFounder() ||
+                        (isAuthenticated() &&
+                         request.auth.token.email != null &&
+                         resource.data.assignee == request.auth.token.email &&
+                         areImmutableFieldsUnchanged([
+                           'assignee', 'name', 'clientContact', 'clientEmail', 'clientPassword',
+                           'projectDetails', 'domainOption', 'clientSource', 'sourceTelecaller',
+                           'sourceTelecallerName', 'totalAmount', 'advanceAmount', 'paymentStatus'
+                         ])));
+      allow delete: if isFounder();
+    }
+
+    match /holidays/{holidayId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isFounder() && isValidHoliday(request.resource.data);
+      allow delete: if isFounder();
+    }
+  }
+}
