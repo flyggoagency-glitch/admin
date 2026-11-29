@@ -43,6 +43,8 @@ export default function ProjectAssignmentsPage() {
   const [clientEmail, setClientEmail] = useState('');
   const [clientPassword, setClientPassword] = useState('');
   const [projectDetails, setProjectDetails] = useState('');
+  const [clientSource, setClientSource] = useState('');
+  const [sourceTelecaller, setSourceTelecaller] = useState('');
   const [domainOption, setDomainOption] = useState('Provided by Client');
   
   // Financial fields (Founder only)
@@ -107,6 +109,11 @@ export default function ProjectAssignmentsPage() {
         clientPassword,
         projectDetails,
         domainOption,
+        clientSource,
+        sourceTelecaller: clientSource === 'Call' ? sourceTelecaller : '',
+        sourceTelecallerName: clientSource === 'Call'
+          ? (teamMembers.find(m => m.email === sourceTelecaller)?.name || sourceTelecaller)
+          : '',
         status: 'Assigned',
         createdAt: Date.now(),
         totalAmount: Number(totalAmount) || 0,
@@ -152,6 +159,8 @@ export default function ProjectAssignmentsPage() {
       setClientEmail('');
       setClientPassword('');
       setProjectDetails('');
+      setClientSource('');
+      setSourceTelecaller('');
       setDomainOption('Provided by Client');
       setTotalAmount('');
       setAdvanceAmount('');
@@ -337,13 +346,63 @@ export default function ProjectAssignmentsPage() {
                     >
                       <option value="" disabled>Select team member...</option>
                       <option value={auth.currentUser?.email || "self"}>Self (Founder)</option>
-                      {teamMembers.map((member) => (
+                      {teamMembers
+                        .filter((member) => {
+                          const role = (member.role || '').trim().toLowerCase();
+                          const status = (member.status || 'Active').trim().toLowerCase();
+                          return role === 'developer' && status !== 'suspended' && status !== 'blocked' && status !== 'inactive';
+                        })
+                        .map((member) => (
                         <option key={member.id} value={member.email}>
                           {member.name} ({member.role})
                         </option>
                       ))}
                     </select>
                   </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-1">Client Source</label>
+                    <select
+                      value={clientSource}
+                      onChange={e => {
+                        setClientSource(e.target.value);
+                        if (e.target.value !== 'Call') setSourceTelecaller('');
+                      }}
+                      required
+                      className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                    >
+                      <option value="" disabled>Where did you get this client from?</option>
+                      <option value="Referral">Referral</option>
+                      <option value="Call">Call</option>
+                      <option value="From Founder">From Founder</option>
+                    </select>
+                  </div>
+                  {clientSource === 'Call' && (
+                    <div>
+                      <label className="block text-sm font-medium text-foreground mb-1">Telecaller</label>
+                      <select
+                        value={sourceTelecaller}
+                        onChange={e => setSourceTelecaller(e.target.value)}
+                        required
+                        className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                      >
+                        <option value="" disabled>Select telecaller...</option>
+                        {teamMembers
+                          .filter((member) => {
+                            const role = (member.role || '').trim().toLowerCase();
+                            const status = (member.status || 'Active').trim().toLowerCase();
+                            return role === 'telecaller' && status !== 'suspended' && status !== 'blocked' && status !== 'inactive';
+                          })
+                          .map((member) => (
+                            <option key={member.id} value={member.email}>
+                              {member.name || member.email}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 <div className="border-t border-border pt-4 mt-2">
