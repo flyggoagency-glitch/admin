@@ -160,6 +160,18 @@ export function TelecallerFollowUpAlarm() {
   useEffect(() => {
     if (activeAlarm) {
       startAlarmSound();
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        try {
+          new Notification(
+            activeAlarm.status === 'Meeting Scheduled' ? 'Scheduled Meeting Now' : 'Follow-up Call Due',
+            {
+              body: `${activeAlarm.name} (${activeAlarm.phone})${activeAlarm.notes ? ` — ${activeAlarm.notes}` : ''}`
+            }
+          );
+        } catch {
+          // Ignore notification API errors
+        }
+      }
     } else {
       stopAlarmSound();
     }

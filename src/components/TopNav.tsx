@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
+import { NotificationPermissionBanner } from '@/components/NotificationPermissionBanner';
 
 export function TopNav() {
   const [user, setUser] = useState<User | null>(null);
@@ -82,7 +83,8 @@ export function TopNav() {
   const initial = displayName.charAt(0).toUpperCase();
 
   return (
-    <header className="h-16 bg-background flex items-center justify-between px-8 sticky top-0 z-40 border-b border-border">
+    <>
+      <header className="h-16 bg-background flex items-center justify-between px-8 sticky top-0 z-40 border-b border-border">
       <div className="flex-1 max-w-xl">
         <div></div>
       </div>
@@ -111,7 +113,9 @@ export function TopNav() {
           <p className="text-sm font-medium">Network Error: You are currently offline. Retrying connection...</p>
         </div>
       )}
-    </header>
+      </header>
+      <NotificationPermissionBanner />
+    </>
   );
 }
 
