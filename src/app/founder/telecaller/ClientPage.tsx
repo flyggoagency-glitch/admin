@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from 'react';
-import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { db, auth } from '@/lib/firebase';
 import { collection, query, onSnapshot, doc, updateDoc, serverTimestamp, addDoc, deleteDoc, getDocs } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -165,8 +165,13 @@ export default function FounderTelecallerPage() {
     return match ? match.name : email;
   };
 
-  const filteredLeads = selectedTelecaller === 'all' 
-    ? leads 
+  const activeTelecallerEmails = new Set(telecallers.map(t => t.email.toLowerCase()));
+  const activeLeads = telecallers.length > 0
+    ? leads.filter(l => activeTelecallerEmails.has((l.createdBy || '').trim().toLowerCase()))
+    : leads;
+
+  const filteredLeads = selectedTelecaller === 'all'
+    ? activeLeads 
     : leads.filter(l => (l.createdBy || '').trim().toLowerCase() === selectedTelecaller.toLowerCase());
 
   const pendingLeads = filteredLeads.filter(l => l.status === 'Pending Conversion');
@@ -386,57 +391,54 @@ export default function FounderTelecallerPage() {
               </div>
 
               <div className="w-full h-[280px] min-w-0">
-                <ResponsiveContainer width="100%" height={280}>
-                  <AreaChart data={conversionStats.chartData} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="conversionRateGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#9333ea" stopOpacity={0.25} />
-                        <stop offset="95%" stopColor="#9333ea" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                    <XAxis
-                      dataKey="label"
-                      tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      domain={[0, 100]}
-                      unit="%"
-                      tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      content={({ active, payload, label }) => {
-                        if (!active || !payload?.length) return null;
-                        const point = payload[0].payload as { label: string; rate: number; converted: number; total: number };
-                        return (
-                          <div className="bg-popover text-popover-foreground border border-border rounded-lg px-3 py-2 shadow-md text-xs space-y-1">
-                            <div className="font-semibold text-foreground">{label}</div>
-                            <div className="text-purple-600 dark:text-purple-400 font-medium">
-                              Conversion Rate: {point.rate}%
+                {conversionStats.chartData.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-sm text-muted-foreground border border-dashed border-border rounded-lg">
+                    No lead activity recorded for this selection yet.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height={280}>
+                    <BarChart data={conversionStats.chartData} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        domain={[0, 100]}
+                        unit="%"
+                        tick={{ fontSize: 12, fill: 'var(--muted-foreground)' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        cursor={{ fill: 'var(--secondary)', opacity: 0.4 }}
+                        content={({ active, payload, label }) => {
+                          if (!active || !payload?.length) return null;
+                          const point = payload[0].payload as { label: string; rate: number; converted: number; total: number };
+                          return (
+                            <div className="bg-popover text-popover-foreground border border-border rounded-lg px-3 py-2 shadow-md text-xs space-y-1">
+                              <div className="font-semibold text-foreground">{label}</div>
+                              <div className="text-purple-600 dark:text-purple-400 font-medium">
+                                Conversion Rate: {point.rate}%
+                              </div>
+                              <div className="text-muted-foreground">
+                                Converted: {point.converted} / {point.total} leads
+                              </div>
                             </div>
-                            <div className="text-muted-foreground">
-                              Converted: {point.converted} / {point.total} leads
-                            </div>
-                          </div>
-                        );
-                      }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="rate"
-                      stroke="#9333ea"
-                      strokeWidth={2.5}
-                      dot={{ r: 3.5, fill: '#9333ea', strokeWidth: 2, stroke: '#ffffff' }}
-                      activeDot={{ r: 5.5 }}
-                      fillOpacity={1}
-                      fill="url(#conversionRateGrad)"
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
+                          );
+                        }}
+                      />
+                      <Bar
+                        dataKey="rate"
+                        fill="#9333ea"
+                        radius={[6, 6, 0, 0]}
+                        maxBarSize={48}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
               </div>
             </div>
           </motion.div>
