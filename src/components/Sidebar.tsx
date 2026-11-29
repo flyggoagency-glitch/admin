@@ -23,6 +23,7 @@ import { signOut, onAuthStateChanged } from 'firebase/auth';
 import { collection, query, where, onSnapshot, addDoc, serverTimestamp, getDocs, doc, setDoc } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useModal } from '@/components/CustomModalProvider';
+import { subscribeToMemberUnreadMessages } from '@/lib/chat-notifications';
 
 const navItems = [
   { name: 'Dashboard', href: '/developer/dashboard', icon: LayoutDashboard },
@@ -53,43 +54,26 @@ export function Sidebar() {
 
   useEffect(() => {
     let unsubscribeSnapshot: (() => void) | undefined;
-    const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
+    let isCancelled = false;
+    const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
+      if (unsubscribeSnapshot) {
+        unsubscribeSnapshot();
+        unsubscribeSnapshot = undefined;
+      }
       if (currentUser) {
         setCurrentUserEmail(currentUser.email);
-        const q = query(collection(db, "team_messages"), where("read", "==", false));
-        if (unsubscribeSnapshot) unsubscribeSnapshot();
-        unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
-          let count = 0;
-          let hasNew = false;
-          snapshot.docChanges().forEach(change => {
-            if (change.type === "added") {
-              const data = change.doc.data();
-              if (data.uid !== currentUser.uid && data.roomId && data.roomId.includes(currentUser.email)) {
-                hasNew = true;
-              }
-            }
-          });
-          snapshot.forEach(d => {
-            const data = d.data();
-            if (data.uid !== currentUser.uid && typeof data.read !== "undefined" && data.roomId && data.roomId.includes(currentUser.email)) {
-              count++;
-            }
-          });
-          setUnreadCount(count);
-          if (initialLoad.current) {
-            initialLoad.current = false;
-          } else if (hasNew) {
-            const tone = localStorage.getItem("notificationTone") || "/tones/tone1.wav";
-            const audio = new Audio(tone);
-            audio.play().catch(() => {});
-          }
-        }, (err) => console.warn("Dev snapshot err:", err));
+        const unsub = await subscribeToMemberUnreadMessages(currentUser, initialLoad, setUnreadCount);
+        if (isCancelled) {
+          unsub();
+        } else {
+          unsubscribeSnapshot = unsub;
+        }
       } else {
-        if (unsubscribeSnapshot) unsubscribeSnapshot();
         setUnreadCount(0);
       }
     });
     return () => {
+      isCancelled = true;
       unsubscribeAuth();
       if (unsubscribeSnapshot) unsubscribeSnapshot();
     };

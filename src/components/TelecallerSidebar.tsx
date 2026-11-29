@@ -23,6 +23,7 @@ import { signOut, onAuthStateChanged, User } from 'firebase/auth';
 import { collection, query, where, onSnapshot, getDocs, addDoc, serverTimestamp, doc, setDoc } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useModal } from '@/components/CustomModalProvider';
+import { subscribeToMemberUnreadMessages } from '@/lib/chat-notifications';
 
 export function TelecallerSidebar() {
   const pathname = usePathname();
@@ -44,54 +45,28 @@ export function TelecallerSidebar() {
 
   useEffect(() => {
     let unsubscribeSnapshot: (() => void) | undefined;
-    
-    const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
+    let isCancelled = false;
+
+    const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
+      if (unsubscribeSnapshot) {
+        unsubscribeSnapshot();
+        unsubscribeSnapshot = undefined;
+      }
       if (currentUser && currentUser.email) {
-        const q = query(
-          collection(db, 'team_messages'),
-          where('read', '==', false)
-        );
-
-        if (unsubscribeSnapshot) unsubscribeSnapshot();
-
-        unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
-          let count = 0;
-          let hasNew = false;
-          
-          snapshot.docChanges().forEach(change => {
-            if (change.type === "added") {
-              const data = change.doc.data();
-              if (data.uid !== currentUser.uid && data.roomId && data.roomId.includes(currentUser.email!)) {
-                hasNew = true;
-              }
-            }
-          });
-
-          snapshot.forEach((doc) => {
-            const data = doc.data();
-            if (data.uid !== currentUser.uid && data.roomId && data.roomId.includes(currentUser.email!)) {
-              count++;
-            }
-          });
-
-          setUnreadCount(count);
-
-          if (initialLoad.current) {
-            initialLoad.current = false;
-          } else if (hasNew) {
-            const tone = localStorage.getItem("notificationTone") || "/tones/tone1.wav";
-            const audio = new Audio(tone);
-            audio.play().catch(() => {});
-          }
-        }, (err) => console.warn("Telecaller snapshot err:", err));
+        const unsub = await subscribeToMemberUnreadMessages(currentUser, initialLoad, setUnreadCount);
+        if (isCancelled) {
+          unsub();
+        } else {
+          unsubscribeSnapshot = unsub;
+        }
       } else {
-        if (unsubscribeSnapshot) unsubscribeSnapshot();
         setUnreadCount(0);
       }
     });
-    
+
     return () => {
+      isCancelled = true;
       unsubscribeAuth();
       if (unsubscribeSnapshot) unsubscribeSnapshot();
     };

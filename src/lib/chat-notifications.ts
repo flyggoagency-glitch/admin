@@ -1,0 +1,107 @@
+import { collection, query, where, getDocs, onSnapshot } from 'firebase/firestore';
+import { User } from 'firebase/auth';
+import { db } from '@/lib/firebase';
+
+/**
+ * Subscribes to unread chat messages for a non-founder team member
+ * using roomId-scoped queries permitted by Firestore Security Rules.
+ */
+export async function subscribeToMemberUnreadMessages(
+  currentUser: User,
+  initialLoadRef: { current: boolean },
+  onCountChange: (count: number) => void
+): Promise<() => void> {
+  if (!currentUser.email) {
+    onCountChange(0);
+    return () => {};
+  }
+
+  const rawEmail = currentUser.email.trim();
+  const myEmail = rawEmail.toLowerCase();
+  const roomIds = new Set<string>();
+
+  // 1. Resolve Founder UID room(s)
+  try {
+    let founderSnap = await getDocs(
+      query(collection(db, 'users'), where('role', 'in', ['Founder', 'founder']))
+    );
+    if (founderSnap.empty) {
+      founderSnap = await getDocs(
+        query(collection(db, 'users'), where('email', 'in', ['founder@flyggo.in', 'founder@flyggo.com']))
+      );
+    }
+    founderSnap.docs.forEach((fDoc) => {
+      roomIds.add(`${fDoc.id}_${rawEmail}`);
+      roomIds.add(`${fDoc.id}_${myEmail}`);
+    });
+  } catch {
+    // Ignore founder lookup failure
+  }
+
+  // 2. Resolve same-team peer rooms
+  try {
+    const teamsSnap = await getDocs(
+      query(collection(db, 'teams'), where('memberEmails', 'array-contains', myEmail))
+    );
+    teamsSnap.docs.forEach((tDoc) => {
+      const members = Array.isArray(tDoc.data().memberEmails) ? tDoc.data().memberEmails : [];
+      members.forEach((m: unknown) => {
+        const peerEmail = String(m || '').trim().toLowerCase();
+        if (peerEmail && peerEmail !== myEmail) {
+          const pair = [myEmail, peerEmail].sort().join('_');
+          roomIds.add(`peer_${pair}`);
+        }
+      });
+    });
+  } catch {
+    // Ignore teams lookup failure
+  }
+
+  const targetRooms = Array.from(roomIds).slice(0, 30);
+  if (targetRooms.length === 0) {
+    onCountChange(0);
+    return () => {};
+  }
+
+  const q = query(
+    collection(db, 'team_messages'),
+    where('roomId', 'in', targetRooms)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      let count = 0;
+      let hasNew = false;
+
+      snapshot.docChanges().forEach((change) => {
+        if (change.type === 'added') {
+          const data = change.doc.data();
+          if (data.uid !== currentUser.uid && data.read === false) {
+            hasNew = true;
+          }
+        }
+      });
+
+      snapshot.forEach((d) => {
+        const data = d.data();
+        if (data.uid !== currentUser.uid && data.read === false) {
+          count++;
+        }
+      });
+
+      onCountChange(count);
+
+      if (initialLoadRef.current) {
+        initialLoadRef.current = false;
+      } else if (hasNew) {
+        const tone = localStorage.getItem('notificationTone') || '/tones/tone1.wav';
+        const audio = new Audio(tone);
+        audio.play().catch(() => {});
+      }
+    },
+    (err) => {
+      console.warn('Member unread snapshot error:', err);
+    }
+  );
+}
