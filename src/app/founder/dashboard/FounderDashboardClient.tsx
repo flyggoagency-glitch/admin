@@ -74,10 +74,9 @@ export default function FounderDashboard() {
       try {
         const today = new Date();
 
-        // 1. Fetch team members, users, and leads
+        // 1. Fetch team members and users
         const teamSnap = await getDocs(collection(db, 'team_members'));
         const usersSnap = await getDocs(collection(db, 'users')).catch(() => null);
-        const leadsSnap = await getDocs(collection(db, 'leads')).catch(() => null);
 
         // Combined map of all team members (Developers, Telecallers, Staff)
         const allMembers = new Map<string, { id: string; email: string; name?: string; role: string }>();
@@ -130,27 +129,6 @@ export default function FounderDashboard() {
                   email: d.email.trim(),
                   name: (d.name || d.displayName || '').trim(),
                   role: normalizeRole(r)
-                });
-              }
-            }
-          });
-        }
-
-        // Also ensure any telecaller who logged leads is recognized
-        if (leadsSnap) {
-          leadsSnap.docs.forEach(lDoc => {
-            const d = lDoc.data();
-            const creatorEmail = (d.createdBy || '').trim().toLowerCase();
-            if (creatorEmail && !allMembers.has(creatorEmail)) {
-              if (
-                creatorEmail !== 'founder@flyggo.in' &&
-                creatorEmail !== 'founder@flyggo.com'
-              ) {
-                allMembers.set(creatorEmail, {
-                  id: '',
-                  email: (d.createdBy || '').trim(),
-                  name: (d.createdByName || d.createdBy.split('@')[0] || '').trim(),
-                  role: 'Telecaller'
                 });
               }
             }
@@ -343,6 +321,7 @@ export default function FounderDashboard() {
   const presentCount = teamMembers.filter(m => m.status === 'Present').length;
   const lateCount = teamMembers.filter(m => m.status === 'Late').length;
   const absentCount = teamMembers.filter(m => m.status === 'Absent').length;
+  const availableMembers = teamMembers.filter(m => m.status === 'Present' || m.status === 'Late');
 
   const handleRefresh = () => {
     setRefreshTrigger(prev => prev + 1);
@@ -499,8 +478,11 @@ export default function FounderDashboard() {
         {/* Today's Team Standup */}
         <div className="bg-card border border-border p-5 rounded-xl col-span-12 lg:col-span-8 shadow-sm min-h-[300px]">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-semibold text-foreground">
+            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
               Today's Team Standup
+              {availableMembers.length > 0 && (
+                <span className="text-xs font-normal text-muted-foreground">({availableMembers.length} available)</span>
+              )}
             </h2>
             <Link href="/founder/team" className="text-xs text-muted-foreground hover:text-foreground">
               View All
@@ -510,13 +492,18 @@ export default function FounderDashboard() {
           <div className="space-y-4">
             {loading ? (
               <p className="text-sm text-muted-foreground">Loading attendance...</p>
-            ) : teamMembers.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No team members found.</p>
+            ) : availableMembers.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <Users className="w-8 h-8 text-muted-foreground/30 mb-2" />
+                <p className="text-sm font-medium text-foreground">No members available yet</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Available team members will appear here as soon as they check in today.
+                </p>
+              </div>
             ) : (
-              teamMembers.map((member, i) => {
+              availableMembers.map((member, i) => {
                 const statusColor = 
-                  member.status === 'Present' ? 'bg-green-500' : 
-                  member.status === 'Late' ? 'bg-yellow-500' : 'bg-red-500';
+                  member.status === 'Present' ? 'bg-green-500' : 'bg-yellow-500';
                 const roleLower = (member.role || '').toLowerCase();
                 const isTelecaller = roleLower === 'telecaller';
                 const isDeveloper = roleLower === 'developer';
@@ -560,22 +547,12 @@ export default function FounderDashboard() {
                       <div className={cn(
                         "text-xs font-semibold px-2.5 py-0.5 rounded-full inline-block",
                         member.status === 'Present' ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-300' :
-                        member.status === 'Late' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-950/40 dark:text-yellow-300' :
-                        'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                        'bg-yellow-100 text-yellow-700 dark:bg-yellow-950/40 dark:text-yellow-300'
                       )}>
                         {member.status}
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-mono text-muted-foreground">{member.timeString}</span>
-                        {member.memberDocId && (
-                          <button 
-                            onClick={() => handleRequestUpdate(member.memberDocId, member.email)} 
-                            className="text-[10px] font-bold uppercase tracking-wider text-yellow-600 bg-yellow-100 hover:bg-yellow-200 dark:bg-yellow-950/50 dark:text-yellow-300 px-2 py-1 rounded-md transition-colors"
-                            title="Force them to send an update"
-                          >
-                            Ping
-                          </button>
-                        )}
                       </div>
                     </div>
                   </div>
