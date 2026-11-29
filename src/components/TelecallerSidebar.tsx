@@ -23,7 +23,7 @@ import { signOut, onAuthStateChanged, User } from 'firebase/auth';
 import { collection, query, where, onSnapshot, getDocs, addDoc, serverTimestamp, doc, setDoc } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useModal } from '@/components/CustomModalProvider';
-import { subscribeToMemberUnreadMessages } from '@/lib/chat-notifications';
+import { subscribeToMemberUnreadMessages, resolveFounderUid } from '@/lib/chat-notifications';
 
 export function TelecallerSidebar() {
   const pathname = usePathname();
@@ -118,16 +118,15 @@ export function TelecallerSidebar() {
   };
 
   const handleSignOutClick = async () => {
-    // Temporarily disabled for testing: re-enable 6:00 PM shift guard after testing
-    // const currentHour = new Date().getHours();
-    // if (currentHour < 18) {
-    //   await showAlert({
-    //     title: "Shift Active",
-    //     message: "Can't sign out before shift ends (6:00 PM).",
-    //     type: "warning"
-    //   });
-    //   return;
-    // }
+    const currentHour = new Date().getHours();
+    if (currentHour < 18) {
+      await showAlert({
+        title: "Shift Active",
+        message: "Can't sign out before shift ends (6:00 PM).",
+        type: "warning"
+      });
+      return;
+    }
 
     await fetchDailyReport();
     setShowSignOutModal(true);
@@ -181,10 +180,8 @@ export function TelecallerSidebar() {
         // 2. Send Sign-out Report message to Founder
         if (user.email) {
           try {
-            const usersSnap = await getDocs(collection(db, 'users'));
-            if (!usersSnap.empty) {
-              const founderDoc = usersSnap.docs.find(d => d.data().role === 'Founder') || usersSnap.docs[0];
-              const founderUid = founderDoc.id;
+            const founderUid = await resolveFounderUid();
+            if (founderUid) {
               const roomId = `${founderUid}_${user.email}`;
               
               const earlyHeader = isEarly ? `⚠️ **EARLY SIGN-OUT (Reason: ${earlyReason.trim()})**\n\n` : '';

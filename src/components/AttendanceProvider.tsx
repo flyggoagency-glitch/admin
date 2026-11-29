@@ -118,10 +118,10 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
     const now = new Date();
     const timeString = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     
-    // Check if late (after 9:30 AM), BUT ignore for telecallers
+    // Check if late (after 9:30 AM)
     const cutoff = new Date();
     cutoff.setHours(9, 30, 0, 0);
-    const isLate = userRole !== 'telecaller' && now > cutoff;
+    const isLate = now > cutoff;
 
     const finalTaskName = task === 'Other' ? otherTaskName || 'Unspecified' : task;
 

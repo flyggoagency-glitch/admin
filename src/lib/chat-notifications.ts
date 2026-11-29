@@ -29,6 +29,44 @@ export function isExpiredPeerMessage(
 }
 
 /**
+ * Resolves the Founder's UID using rule-compliant scoped queries.
+ */
+export async function resolveFounderUid(): Promise<string | null> {
+  try {
+    let founderSnap = await getDocs(
+      query(collection(db, 'users'), where('role', 'in', ['Founder', 'founder']))
+    );
+    if (founderSnap.empty) {
+      founderSnap = await getDocs(
+        query(collection(db, 'users'), where('email', 'in', ['founder@flyggo.in', 'founder@flyggo.com']))
+      );
+    }
+    if (!founderSnap.empty) {
+      return founderSnap.docs[0].id;
+    }
+  } catch {
+    // Fallback to team_members if users query is restricted
+  }
+
+  try {
+    const tmSnap = await getDocs(collection(db, 'team_members'));
+    const fDoc = tmSnap.docs.find((d) => {
+      const data = d.data();
+      const email = String(data.email || '').trim().toLowerCase();
+      const role = String(data.role || '').trim().toLowerCase();
+      return role === 'founder' || email === 'founder@flyggo.in' || email === 'founder@flyggo.com';
+    });
+    if (fDoc?.data()?.uid) {
+      return String(fDoc.data().uid);
+    }
+  } catch {
+    // Ignore fallback error
+  }
+
+  return null;
+}
+
+/**
  * Subscribes to unread chat messages for a non-founder team member
  * using roomId-scoped queries permitted by Firestore Security Rules.
  */

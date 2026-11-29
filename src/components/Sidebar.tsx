@@ -23,7 +23,7 @@ import { signOut, onAuthStateChanged } from 'firebase/auth';
 import { collection, query, where, onSnapshot, addDoc, serverTimestamp, getDocs, doc, setDoc } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useModal } from '@/components/CustomModalProvider';
-import { subscribeToMemberUnreadMessages } from '@/lib/chat-notifications';
+import { subscribeToMemberUnreadMessages, resolveFounderUid } from '@/lib/chat-notifications';
 
 const navItems = [
   { name: 'Dashboard', href: '/developer/dashboard', icon: LayoutDashboard },
@@ -171,23 +171,25 @@ export function Sidebar() {
 
         // 2. Send Sign-out Report message to Founder
         if (currentUserEmail) {
-          const usersSnap = await getDocs(collection(db, "users"));
-          if (!usersSnap.empty) {
-            const founderDoc = usersSnap.docs.find(d => d.data().role === "Founder") || usersSnap.docs[0];
-            const founderUid = founderDoc.id;
-            const roomId = `${founderUid}_${currentUserEmail}`;
-            
-            const earlyHeader = isEarly ? `⚠️ **EARLY SIGN-OUT (Reason: ${earlyReason.trim()})**\n\n` : '';
-            await addDoc(collection(db, "team_messages"), {
-              text: `${earlyHeader}👋 I have signed out for the day.\n\n📊 **Daily Report:**\n• Projects Completed Today: ${completedToday}\n• Active Projects Remaining: ${activeProjects}\n\n📝 **Work Note:**\n${workNote.trim()}`,
-              uid: auth.currentUser.uid,
-              roomId: roomId,
-              createdAt: serverTimestamp(),
-              senderName: auth.currentUser.displayName || currentUserEmail.split("@")[0],
-              senderRole: "Developer",
-              senderPicUrl: auth.currentUser.photoURL || "",
-              read: false
-            });
+          try {
+            const founderUid = await resolveFounderUid();
+            if (founderUid) {
+              const roomId = `${founderUid}_${currentUserEmail}`;
+              
+              const earlyHeader = isEarly ? `⚠️ **EARLY SIGN-OUT (Reason: ${earlyReason.trim()})**\n\n` : '';
+              await addDoc(collection(db, "team_messages"), {
+                text: `${earlyHeader}👋 I have signed out for the day.\n\n📊 **Daily Report:**\n• Projects Completed Today: ${completedToday}\n• Active Projects Remaining: ${activeProjects}\n\n📝 **Work Note:**\n${workNote.trim()}`,
+                uid: auth.currentUser.uid,
+                roomId: roomId,
+                createdAt: serverTimestamp(),
+                senderName: auth.currentUser.displayName || currentUserEmail.split("@")[0],
+                senderRole: "Developer",
+                senderPicUrl: auth.currentUser.photoURL || "",
+                read: false
+              });
+            }
+          } catch (msgErr) {
+            console.error("Failed to send sign-out message to founder:", msgErr);
           }
         }
       }
