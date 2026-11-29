@@ -79,7 +79,7 @@ export default function TeamChatPage() {
       const counts: Record<string, number> = {};
       snapshot.forEach(doc => {
         const data = doc.data();
-        if (data.uid !== user.uid && data.roomId) {
+        if (data.uid !== user.uid && typeof data.roomId === 'string' && data.roomId.startsWith(`${user.uid}_`)) {
           // roomId is "founderUid_devEmail"
           const parts = data.roomId.split('_');
           if (parts.length === 2) {
