@@ -5,7 +5,7 @@ import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tool
 import { db, auth } from '@/lib/firebase';
 import { collection, query, onSnapshot, doc, updateDoc, serverTimestamp, addDoc, deleteDoc, getDocs } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
-import { Check, X, Loader2, PhoneCall, RefreshCw, Trash2, BarChart3, TrendingUp } from 'lucide-react';
+import { Check, X, Loader2, PhoneCall, RefreshCw, Trash2, BarChart3, TrendingUp, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useModal } from '@/components/CustomModalProvider';
 
@@ -31,6 +31,11 @@ export default function FounderTelecallerPage() {
   const [selectedTelecaller, setSelectedTelecaller] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<string>('active');
   const [showStatistics, setShowStatistics] = useState<boolean>(false);
+  const [showConverted, setShowConverted] = useState<boolean>(false);
+  const [convertedMonth, setConvertedMonth] = useState<string>(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
   const [statsPeriod, setStatsPeriod] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [registeredTelecallers, setRegisteredTelecallers] = useState<{ email: string; name: string }[]>([]);
 
@@ -282,6 +287,63 @@ export default function FounderTelecallerPage() {
     return `${dd}/${mm}/${yyyy}`;
   };
 
+  const monthlyConvertedData = useMemo(() => {
+    const [yearStr, monthStr] = convertedMonth.split('-');
+    const targetYear = Number(yearStr);
+    const targetMonth = Number(monthStr) - 1;
+
+    const toDateObj = (ts: any): Date | null => {
+      if (!ts) return null;
+      if (typeof ts.toDate === 'function') return ts.toDate();
+      if (typeof ts.seconds === 'number') return new Date(ts.seconds * 1000);
+      if (typeof ts === 'string' && /^\d{2}\/\d{2}\/\d{4}$/.test(ts.trim())) {
+        const [dd, mm, yyyy] = ts.trim().split('/').map(Number);
+        return new Date(yyyy, mm - 1, dd);
+      }
+      const d = new Date(ts);
+      return Number.isNaN(d.getTime()) ? null : d;
+    };
+
+    const convertedInMonth = filteredLeads.filter((l) => {
+      if (l.status !== 'Converted') return false;
+      const d = toDateObj(l.completedAt) || toDateObj(l.createdAt);
+      return d && d.getFullYear() === targetYear && d.getMonth() === targetMonth;
+    });
+
+    const summaryMap = new Map<string, { email: string; name: string; count: number }>();
+
+    const relevantTelecallers = selectedTelecaller === 'all'
+      ? telecallers
+      : telecallers.filter(t => t.email.toLowerCase() === selectedTelecaller.toLowerCase());
+
+    relevantTelecallers.forEach(t => {
+      summaryMap.set(t.email.toLowerCase(), {
+        email: t.email,
+        name: t.name,
+        count: 0
+      });
+    });
+
+    convertedInMonth.forEach((l) => {
+      const email = (l.createdBy || '').trim();
+      const norm = email.toLowerCase();
+      if (!norm) return;
+      const existing = summaryMap.get(norm) || {
+        email,
+        name: getTelecallerName(email),
+        count: 0
+      };
+      existing.count += 1;
+      summaryMap.set(norm, existing);
+    });
+
+    const byTelecaller = Array.from(summaryMap.values()).sort((a, b) => b.count - a.count);
+
+    return {
+      convertedInMonth,
+      byTelecaller
+    };
+  }, [filteredLeads, convertedMonth, telecallers, selectedTelecaller]);
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -292,6 +354,18 @@ export default function FounderTelecallerPage() {
           </p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setShowConverted(prev => !prev)}
+            className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors border cursor-pointer ${
+              showConverted
+                ? 'bg-emerald-600 text-white border-emerald-600'
+                : 'bg-secondary text-secondary-foreground border-border hover:bg-secondary/80'
+            }`}
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            Converted
+          </button>
           <button
             type="button"
             onClick={() => setShowStatistics(prev => !prev)}
@@ -442,6 +516,106 @@ export default function FounderTelecallerPage() {
                     </LineChart>
                   </ResponsiveContainer>
                 )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showConverted && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+          >
+            <div className="bg-card border border-border rounded-xl p-6 shadow-sm space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    Converted Leads Summary
+                    <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                      {monthlyConvertedData.convertedInMonth.length}
+                    </span>
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Telecaller conversion totals and converted lead list for the selected month
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <input
+                    type="month"
+                    value={convertedMonth}
+                    onChange={(e) => setConvertedMonth(e.target.value)}
+                    className="px-3 py-1.5 bg-background border border-border rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+              </div>
+
+              {/* Telecaller Totals for Selected Month */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {monthlyConvertedData.byTelecaller.map((tc) => (
+                  <div key={tc.email} className="bg-secondary/40 border border-border rounded-lg p-3.5 flex items-center justify-between">
+                    <div>
+                      <div className="font-semibold text-sm text-foreground">{tc.name}</div>
+                      <div className="text-xs text-muted-foreground">{tc.email}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{tc.count}</div>
+                      <div className="text-[11px] text-muted-foreground">Converted</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Converted Leads List */}
+              <div className="border border-border rounded-xl overflow-hidden">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-secondary/50 border-b border-border text-sm">
+                      <th className="px-6 py-3 font-medium text-muted-foreground">Lead</th>
+                      <th className="px-6 py-3 font-medium text-muted-foreground">Telecaller</th>
+                      <th className="px-6 py-3 font-medium text-muted-foreground">Converted On</th>
+                      <th className="px-6 py-3 font-medium text-muted-foreground">Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {monthlyConvertedData.convertedInMonth.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="px-6 py-8 text-center text-muted-foreground text-sm">
+                          No leads converted in this month.
+                        </td>
+                      </tr>
+                    ) : (
+                      monthlyConvertedData.convertedInMonth.map((lead) => {
+                        const convDate = lead.completedAt?.toDate
+                          ? lead.completedAt.toDate()
+                          : lead.createdAt?.toDate
+                          ? lead.createdAt.toDate()
+                          : null;
+                        return (
+                          <tr key={lead.id} className="hover:bg-secondary/20 transition-colors">
+                            <td className="px-6 py-3.5">
+                              <div className="font-medium text-foreground">{lead.name}</div>
+                              <div className="text-xs text-muted-foreground">{lead.phone}</div>
+                            </td>
+                            <td className="px-6 py-3.5 text-sm font-medium text-foreground">
+                              {getTelecallerName(lead.createdBy)}
+                            </td>
+                            <td className="px-6 py-3.5 text-sm text-muted-foreground">
+                              {convDate ? formatToDDMMYYYY(convDate) : '-'}
+                            </td>
+                            <td className="px-6 py-3.5 text-sm text-muted-foreground max-w-[220px] truncate" title={lead.notes}>
+                              {lead.notes || '-'}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
           </motion.div>
