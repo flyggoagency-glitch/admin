@@ -25,6 +25,58 @@ export function TelecallerFollowUpAlarm() {
   const [scheduledLeads, setScheduledLeads] = useState<ScheduledLead[]>([]);
   const [activeAlarm, setActiveAlarm] = useState<ScheduledLead | null>(null);
   const snoozedUntilRef = useRef<Record<string, number>>({});
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const alarmIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopAlarmSound = () => {
+    if (alarmIntervalRef.current) {
+      clearInterval(alarmIntervalRef.current);
+      alarmIntervalRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+  };
+
+  const startAlarmSound = () => {
+    stopAlarmSound();
+    const playBeepCycle = () => {
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+          audioCtxRef.current = new AudioCtx();
+        }
+        const ctx = audioCtxRef.current;
+        if (ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+
+        const beepTimes = [0, 0.18, 0.36];
+        beepTimes.forEach((offset, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(idx % 2 === 0 ? 960 : 1200, ctx.currentTime + offset);
+
+          gain.gain.setValueAtTime(0.001, ctx.currentTime + offset);
+          gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + offset + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.14);
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + offset);
+          osc.stop(ctx.currentTime + offset + 0.15);
+        });
+      } catch {
+        // Ignore audio context errors if blocked by browser autoplay policy
+      }
+    };
+
+    playBeepCycle();
+    alarmIntervalRef.current = setInterval(playBeepCycle, 1200);
+  };
 
   useEffect(() => {
     let unsubLeads: (() => void) | null = null;
@@ -79,16 +131,6 @@ export function TelecallerFollowUpAlarm() {
   }, []);
 
   useEffect(() => {
-    const playAlarmTone = () => {
-      try {
-        const tone = localStorage.getItem('notificationTone') || '/tones/tone1.wav';
-        const audio = new Audio(tone);
-        audio.play().catch(() => {});
-      } catch {
-        // Ignore audio playback errors
-      }
-    };
-
     const checkDueAlarms = () => {
       if (activeAlarm) return;
       const now = Date.now();
@@ -106,7 +148,6 @@ export function TelecallerFollowUpAlarm() {
         if (now < snoozeUntil) continue;
 
         setActiveAlarm(lead);
-        playAlarmTone();
         break;
       }
     };
@@ -116,7 +157,17 @@ export function TelecallerFollowUpAlarm() {
     return () => clearInterval(interval);
   }, [scheduledLeads, activeAlarm]);
 
+  useEffect(() => {
+    if (activeAlarm) {
+      startAlarmSound();
+    } else {
+      stopAlarmSound();
+    }
+    return () => stopAlarmSound();
+  }, [activeAlarm]);
+
   const handleDismiss = () => {
+    stopAlarmSound();
     if (!activeAlarm) return;
     const dismissKey = `telecaller_alarm_dismissed_${activeAlarm.id}_${activeAlarm.followUpDate}`;
     if (typeof window !== 'undefined') {
@@ -126,6 +177,7 @@ export function TelecallerFollowUpAlarm() {
   };
 
   const handleSnooze = () => {
+    stopAlarmSound();
     if (!activeAlarm) return;
     snoozedUntilRef.current[activeAlarm.id] = Date.now() + 5 * 60 * 1000;
     setActiveAlarm(null);

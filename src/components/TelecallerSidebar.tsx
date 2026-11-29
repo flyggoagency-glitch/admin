@@ -167,10 +167,10 @@ export function TelecallerSidebar() {
   };
 
   const confirmSignOut = async (isEarly: boolean) => {
-    if (!workNote.trim()) {
+    if (!workNote.trim() || Number.isNaN(Number(workNote.trim())) || Number(workNote.trim()) < 0) {
       await showAlert({
-        title: "Work Note Required",
-        message: "Please write a brief summary note of your calls and follow-ups today.",
+        title: "Messages Count Required",
+        message: "Please enter the number of messages received today.",
         type: "warning"
       });
       return;
@@ -199,6 +199,7 @@ export function TelecallerSidebar() {
           isEarlySignOut: isEarly,
           ...(isEarly ? { earlyReason: earlyReason.trim() } : {}),
           workNote: workNote.trim(),
+          messagesReceivedToday: Number(workNote.trim()),
           updatedAt: serverTimestamp()
         }, { merge: true });
 
@@ -213,7 +214,7 @@ export function TelecallerSidebar() {
               
               const earlyHeader = isEarly ? `⚠️ **EARLY SIGN-OUT (Reason: ${earlyReason.trim()})**\n\n` : '';
               await addDoc(collection(db, 'team_messages'), {
-                text: `${earlyHeader}👋 I have signed out for the day. \n\n📊 **Daily Summary:**\n- Total New Interested: **${reportData.interested}**\n- Converted Today: **${reportData.converted}**\n\n📝 **Work Note:**\n${workNote.trim()}`,
+                text: `${earlyHeader}👋 I have signed out for the day. \n\n📊 **Daily Summary:**\n- Total New Interested: **${reportData.interested}**\n- Converted Today: **${reportData.converted}**\n- Messages Received Today: **${workNote.trim()}**`,
                 uid: user.uid,
                 roomId: roomId,
                 createdAt: serverTimestamp(),
@@ -336,13 +337,15 @@ export function TelecallerSidebar() {
 
               <div className="mb-6">
                 <label className="block text-xs font-semibold text-foreground mb-1.5">
-                  Daily Work Note <span className="text-red-500">*</span>
+                  No. of Messages Received Today <span className="text-red-500">*</span>
                 </label>
-                <textarea
+                <input
+                  type="number"
+                  min="0"
                   value={workNote}
                   onChange={(e) => setWorkNote(e.target.value)}
-                  placeholder="Summary of today's calls and client responses..."
-                  className="w-full h-24 px-4 py-2.5 bg-secondary/50 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none text-foreground"
+                  placeholder="Enter number of messages received today..."
+                  className="w-full px-4 py-2.5 bg-secondary/50 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-ring text-foreground"
                 />
               </div>
 
@@ -426,13 +429,15 @@ export function TelecallerSidebar() {
 
                 <div>
                   <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    Daily Work Note <span className="text-red-500">*</span>
+                    No. of Messages Received Today <span className="text-red-500">*</span>
                   </label>
-                  <textarea
+                  <input
+                    type="number"
+                    min="0"
                     value={workNote}
                     onChange={(e) => setWorkNote(e.target.value)}
-                    placeholder="Summary of today's calls and client responses..."
-                    className="w-full h-20 px-4 py-2.5 bg-secondary/50 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none text-foreground"
+                    placeholder="Enter number of messages received today..."
+                    className="w-full px-4 py-2.5 bg-secondary/50 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-ring text-foreground"
                   />
                 </div>
               </div>

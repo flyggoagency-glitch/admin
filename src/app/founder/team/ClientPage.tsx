@@ -2,10 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import { db, auth, firebaseConfig } from '@/lib/firebase';
-import { collection, query, getDocs, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { collection, query, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
-import { UserPlus, ShieldAlert, Ban, Trash2, CheckCircle2, AlertCircle, Eye, Pencil, Loader2 } from 'lucide-react';
+import { UserPlus, ShieldAlert, Ban, Trash2, CheckCircle2, AlertCircle, Eye, Pencil, Loader2, Users } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import { useModal } from '@/components/CustomModalProvider';
@@ -21,10 +21,24 @@ interface TeamMember {
   profilePicUrl?: string;
 }
 
+interface TeamGroup {
+  id: string;
+  name: string;
+  memberEmails: string[];
+}
+
 export default function TeamManagementPage() {
   const { showAlert, showConfirm } = useModal();
   const [members, setMembers] = useState<TeamMember[]>([]);
+  const [teams, setTeams] = useState<TeamGroup[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Team Modal state
+  const [showTeamModal, setShowTeamModal] = useState(false);
+  const [editingTeam, setEditingTeam] = useState<TeamGroup | null>(null);
+  const [teamName, setTeamName] = useState('');
+  const [selectedMemberEmails, setSelectedMemberEmails] = useState<string[]>([]);
+  const [savingTeam, setSavingTeam] = useState(false);
   
   // Modal state
   const [showModal, setShowModal] = useState(false);
@@ -86,6 +100,16 @@ export default function TeamManagementPage() {
         fetched.push({ id: doc.id, ...doc.data() } as TeamMember);
       });
       setMembers(fetched);
+      const teamsSnap = await getDocs(collection(db, 'teams')).catch(() => null);
+      if (teamsSnap) {
+        setTeams(
+          teamsSnap.docs.map((d) => ({
+            id: d.id,
+            name: d.data().name || 'Unnamed Team',
+            memberEmails: Array.isArray(d.data().memberEmails) ? d.data().memberEmails : []
+          }))
+        );
+      }
     } catch (error) {
       console.error("Error fetching team members", error);
     } finally {
@@ -201,6 +225,75 @@ export default function TeamManagementPage() {
     }
   };
 
+  const openCreateTeamModal = () => {
+    setEditingTeam(null);
+    setTeamName('');
+    setSelectedMemberEmails([]);
+    setShowTeamModal(true);
+  };
+
+  const openEditTeamModal = (team: TeamGroup) => {
+    setEditingTeam(team);
+    setTeamName(team.name);
+    setSelectedMemberEmails(team.memberEmails.map((e) => e.trim().toLowerCase()));
+    setShowTeamModal(true);
+  };
+
+  const toggleTeamMemberSelection = (email: string) => {
+    const norm = email.trim().toLowerCase();
+    setSelectedMemberEmails((prev) =>
+      prev.includes(norm) ? prev.filter((e) => e !== norm) : [...prev, norm]
+    );
+  };
+
+  const handleSaveTeam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!teamName.trim() || savingTeam) return;
+    setSavingTeam(true);
+    try {
+      const payload = {
+        name: teamName.trim(),
+        memberEmails: selectedMemberEmails,
+        updatedAt: serverTimestamp()
+      };
+      if (editingTeam) {
+        await updateDoc(doc(db, 'teams', editingTeam.id), payload);
+      } else {
+        await addDoc(collection(db, 'teams'), {
+          ...payload,
+          createdAt: serverTimestamp()
+        });
+      }
+      setShowTeamModal(false);
+      setTeamName('');
+      setSelectedMemberEmails([]);
+      setEditingTeam(null);
+      fetchMembers();
+    } catch (error) {
+      console.error('Error saving team:', error);
+      await showAlert({ title: 'Error', message: 'Failed to save team.', type: 'error' });
+    } finally {
+      setSavingTeam(false);
+    }
+  };
+
+  const handleDeleteTeam = async (teamId: string) => {
+    const ok = await showConfirm({
+      title: 'Delete Team',
+      message: 'Members in this team will no longer be able to chat with each other (unless they share another team).',
+      confirmText: 'Delete',
+      isDestructive: true
+    });
+    if (ok) {
+      try {
+        await deleteDoc(doc(db, 'teams', teamId));
+        fetchMembers();
+      } catch (error) {
+        console.error('Error deleting team:', error);
+      }
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-end">
@@ -212,12 +305,21 @@ export default function TeamManagementPage() {
             Manage your developers and their access levels.
           </p>
         </div>
-        <button 
-          onClick={() => setShowModal(true)}
-          className="bg-foreground text-background hover:opacity-90 px-4 py-2 rounded-lg text-sm font-bold transition-all shadow-sm flex items-center gap-2"
-        >
-          <UserPlus className="w-4 h-4" /> Add Team Member
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={openCreateTeamModal}
+            className="bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border px-4 py-2 rounded-lg text-sm font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
+          >
+            <Users className="w-4 h-4" /> Create Team
+          </button>
+          <button 
+            onClick={() => setShowModal(true)}
+            className="bg-foreground text-background hover:opacity-90 px-4 py-2 rounded-lg text-sm font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" /> Add Team Member
+          </button>
+        </div>
       </div>
 
       <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
@@ -430,6 +532,164 @@ export default function TeamManagementPage() {
           </div>
         )}
       </AnimatePresence>
+      <AnimatePresence>
+        {showTeamModal && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-card border border-border p-6 rounded-2xl shadow-2xl max-w-md w-full max-h-[85vh] overflow-y-auto"
+            >
+              <h2 className="text-lg font-bold text-foreground mb-1">
+                {editingTeam ? 'Edit Team' : 'Create Team'}
+              </h2>
+              <p className="text-xs text-muted-foreground mb-4">
+                Members added to the same team can chat with each other in addition to the Founder.
+              </p>
+
+              <form onSubmit={handleSaveTeam} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">Team Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={teamName}
+                    onChange={(e) => setTeamName(e.target.value)}
+                    placeholder="e.g. Web Dev & Sales Team"
+                    className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-2">
+                    Select Team Members ({selectedMemberEmails.length} selected)
+                  </label>
+                  <div className="space-y-2 max-h-56 overflow-y-auto border border-border rounded-xl p-2 bg-secondary/20">
+                    {members.length === 0 ? (
+                      <p className="text-xs text-muted-foreground p-2">No team members available.</p>
+                    ) : (
+                      members.map((m) => {
+                        const norm = m.email.trim().toLowerCase();
+                        const checked = selectedMemberEmails.includes(norm);
+                        return (
+                          <label
+                            key={m.id}
+                            className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                              checked
+                                ? 'bg-background border-foreground/40'
+                                : 'border-transparent hover:bg-secondary/50'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleTeamMemberSelection(m.email)}
+                                className="w-4 h-4 rounded border-border"
+                              />
+                              <div>
+                                <div className="text-sm font-semibold text-foreground">{m.name}</div>
+                                <div className="text-xs text-muted-foreground">{m.email}</div>
+                              </div>
+                            </div>
+                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground border border-border">
+                              {m.role}
+                            </span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTeamModal(false)}
+                    className="flex-1 px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-secondary rounded-lg transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingTeam}
+                    className="flex-1 bg-foreground text-background hover:opacity-90 disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-bold transition-all shadow-sm flex justify-center items-center gap-2"
+                  >
+                    {savingTeam && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {editingTeam ? 'Save Team' : 'Create Team'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Teams & Chat Access Section */}
+      <div className="bg-card border border-border rounded-xl shadow-sm p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
+              <Users className="w-4 h-4 text-muted-foreground" />
+              Teams &amp; Chat Access
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Only members assigned to the same team can message each other. Everyone can still message the Founder.
+            </p>
+          </div>
+        </div>
+
+        {teams.length === 0 ? (
+          <div className="border border-dashed border-border rounded-xl p-6 text-center text-sm text-muted-foreground">
+            No teams created yet. Click &quot;Create Team&quot; to group members who should chat together.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {teams.map((team) => (
+              <div key={team.id} className="border border-border rounded-xl p-4 bg-secondary/20 flex flex-col justify-between gap-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-semibold text-foreground">{team.name}</h3>
+                    <p className="text-xs text-muted-foreground">{team.memberEmails.length} member(s)</p>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => openEditTeamModal(team)}
+                      className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-secondary rounded-md transition-colors"
+                      title="Edit Team"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTeam(team.id)}
+                      className="p-1.5 text-muted-foreground hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
+                      title="Delete Team"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {team.memberEmails.map((em) => {
+                    const m = members.find((mem) => mem.email.trim().toLowerCase() === em.trim().toLowerCase());
+                    return (
+                      <span
+                        key={em}
+                        className="text-xs px-2.5 py-1 rounded-full bg-background border border-border text-foreground font-medium"
+                      >
+                        {m ? `${m.name} (${m.role})` : em}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
