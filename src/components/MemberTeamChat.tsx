@@ -67,18 +67,44 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
 
   useEffect(() => {
     const fetchFounder = async () => {
-      const usersSnap = await getDocs(collection(db, 'users'));
-      if (!usersSnap.empty) {
-        const founderDoc =
-          usersSnap.docs.find((d) => (d.data().role || '').toString().trim().toLowerCase() === 'founder') ||
-          usersSnap.docs[0];
-        setFounderUid(founderDoc.id);
-        const fData = founderDoc.data();
-        setFounderInfo({
-          name: fData.name || 'Founder',
-          role: 'Founder',
-          picUrl: fData.profilePicUrl || ''
+      try {
+        const usersSnap = await getDocs(
+          query(collection(db, 'users'), where('role', 'in', ['Founder', 'founder']))
+        );
+        if (!usersSnap.empty) {
+          const founderDoc = usersSnap.docs[0];
+          setFounderUid(founderDoc.id);
+          const fData = founderDoc.data();
+          setFounderInfo({
+            name: fData.name || 'Founder',
+            role: 'Founder',
+            picUrl: fData.profilePicUrl || ''
+          });
+          return;
+        }
+      } catch {
+        // Fallback to team_members if users query is restricted
+      }
+
+      try {
+        const tmSnap = await getDocs(collection(db, 'team_members'));
+        const fDoc = tmSnap.docs.find((d) => {
+          const data = d.data();
+          const email = String(data.email || '').trim().toLowerCase();
+          const role = String(data.role || '').trim().toLowerCase();
+          return role === 'founder' || email === 'founder@flyggo.in' || email === 'founder@flyggo.com';
         });
+        if (fDoc) {
+          const fData = fDoc.data();
+          setFounderUid(fData.uid || 'founder');
+          setFounderInfo({
+            name: fData.name || 'Founder',
+            role: 'Founder',
+            picUrl: fData.profilePicUrl || ''
+          });
+        }
+      } catch {
+        // Ignore fallback error
       }
     };
     fetchFounder();
@@ -149,19 +175,20 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
   }, []);
 
   const chatTargets = useMemo<ChatTarget[]>(() => {
-    if (!user?.email || !founderUid) return [];
+    if (!user?.email) return [];
     const myEmail = user.email.trim().toLowerCase();
 
-    const list: ChatTarget[] = [
-      {
+    const list: ChatTarget[] = [];
+    if (founderUid) {
+      list.push({
         key: 'founder',
         roomId: `${founderUid}_${user.email}`,
         name: founderInfo.name,
         role: 'Founder',
         picUrl: founderInfo.picUrl,
         subtitle: 'Direct Message'
-      }
-    ];
+      });
+    }
 
     // Strict same-team access: find only teams containing current user
     const myTeams = teams.filter((t) => t.memberEmails.includes(myEmail));
@@ -218,29 +245,36 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
       where('roomId', '==', activeTarget.roomId)
     );
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const msgs: Message[] = [];
-      const unreadPromises: any[] = [];
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const msgs: Message[] = [];
+        const unreadPromises: any[] = [];
 
-      snapshot.forEach((docSnap) => {
-        const data = docSnap.data();
-        msgs.push({ id: docSnap.id, ...data } as Message);
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data();
+          msgs.push({ id: docSnap.id, ...data } as Message);
 
-        if (data.read === false && data.uid !== user.uid) {
-          unreadPromises.push(updateDoc(doc(db, 'team_messages', docSnap.id), { read: true }));
-        }
-      });
+          if (data.read === false && data.uid !== user.uid) {
+            unreadPromises.push(updateDoc(doc(db, 'team_messages', docSnap.id), { read: true }));
+          }
+        });
 
-      Promise.all(unreadPromises).catch((err) => console.error('Error marking read:', err));
+        Promise.all(unreadPromises).catch((err) => console.error('Error marking read:', err));
 
-      msgs.sort((a, b) => {
-        const timeA = a.createdAt?.toMillis() || 0;
-        const timeB = b.createdAt?.toMillis() || 0;
-        return timeA - timeB;
-      });
-      setMessages(msgs);
-      setLoading(false);
-    });
+        msgs.sort((a, b) => {
+          const timeA = a.createdAt?.toMillis() || 0;
+          const timeB = b.createdAt?.toMillis() || 0;
+          return timeA - timeB;
+        });
+        setMessages(msgs);
+        setLoading(false);
+      },
+      (err) => {
+        console.warn('Team chat snapshot error:', err);
+        setLoading(false);
+      }
+    );
 
     return () => unsubscribe();
   }, [user, activeTarget?.roomId]);
