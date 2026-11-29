@@ -57,6 +57,7 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
   const [teams, setTeams] = useState<TeamDoc[]>([]);
   const [allMembers, setAllMembers] = useState<MemberDoc[]>([]);
   const [selectedRoomKey, setSelectedRoomKey] = useState<string>('founder');
+  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const [currentUserInfo, setCurrentUserInfo] = useState({
@@ -228,6 +229,43 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
   }, [chatTargets, selectedRoomKey]);
 
   useEffect(() => {
+    if (!user || chatTargets.length === 0) {
+      setUnreadCounts({});
+      return;
+    }
+
+    const roomIds = Array.from(new Set(chatTargets.map((t) => t.roomId))).slice(0, 30);
+    if (roomIds.length === 0) {
+      setUnreadCounts({});
+      return;
+    }
+
+    const q = query(
+      collection(db, 'team_messages'),
+      where('roomId', 'in', roomIds)
+    );
+
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const counts: Record<string, number> = {};
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data();
+          if (data.uid !== user.uid && data.read === false && typeof data.roomId === 'string') {
+            counts[data.roomId] = (counts[data.roomId] || 0) + 1;
+          }
+        });
+        setUnreadCounts(counts);
+      },
+      (err) => {
+        console.warn('Conversation unread counts error:', err);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user, chatTargets]);
+
+  useEffect(() => {
     if (!user || !activeTarget) {
       setMessages([]);
       setLoading(false);
@@ -371,6 +409,11 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
                       {target.subtitle || target.role}
                     </div>
                   </div>
+                  {unreadCounts[target.roomId] > 0 && !isSelected && (
+                    <div className="shrink-0 bg-red-500 text-white text-[10px] font-bold h-5 min-w-[20px] px-1.5 rounded-full flex items-center justify-center">
+                      {unreadCounts[target.roomId] > 99 ? '99+' : unreadCounts[target.roomId]}
+                    </div>
+                  )}
                 </button>
               );
             })}
