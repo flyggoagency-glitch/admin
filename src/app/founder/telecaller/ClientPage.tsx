@@ -176,6 +176,10 @@ export default function FounderTelecallerPage() {
       if (!ts) return null;
       if (typeof ts.toDate === 'function') return ts.toDate();
       if (typeof ts.seconds === 'number') return new Date(ts.seconds * 1000);
+      if (typeof ts === 'string' && /^\d{2}\/\d{2}\/\d{4}$/.test(ts.trim())) {
+        const [dd, mm, yyyy] = ts.trim().split('/').map(Number);
+        return new Date(yyyy, mm - 1, dd);
+      }
       const d = new Date(ts);
       return Number.isNaN(d.getTime()) ? null : d;
     };
@@ -185,50 +189,61 @@ export default function FounderTelecallerPage() {
     const convertedCount = convertedLeads.length;
     const overallRate = totalLeadsCount > 0 ? Math.round((convertedCount / totalLeadsCount) * 100) : 0;
 
-    const now = new Date();
-    const chartData: { label: string; rate: number; converted: number; total: number }[] = [];
+    const bucketMap = new Map<string, { sortKey: number; label: string; total: number; converted: number }>();
 
-    if (statsPeriod === 'daily') {
-      for (let i = 13; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-        const dayTotal = filteredLeads.filter(l => {
-          const cd = toDateObj(l.createdAt);
-          return cd && cd.getFullYear() === d.getFullYear() && cd.getMonth() === d.getMonth() && cd.getDate() === d.getDate();
-        }).length;
-        const dayConverted = convertedLeads.filter(l => {
-          const cd = toDateObj(l.completedAt) || toDateObj(l.createdAt);
-          return cd && cd.getFullYear() === d.getFullYear() && cd.getMonth() === d.getMonth() && cd.getDate() === d.getDate();
-        }).length;
-        const denom = Math.max(dayTotal, dayConverted);
-        const rate = denom > 0 ? Math.round((dayConverted / denom) * 100) : 0;
-        chartData.push({
-          label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-          rate,
-          converted: dayConverted,
-          total: dayTotal
-        });
+    const getBucket = (d: Date) => {
+      if (statsPeriod === 'daily') {
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        const key = `${yyyy}-${mm}-${dd}`;
+        return {
+          key,
+          sortKey: new Date(yyyy, d.getMonth(), d.getDate()).getTime(),
+          label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+        };
       }
-    } else {
-      for (let i = 11; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        const monthTotal = filteredLeads.filter(l => {
-          const cd = toDateObj(l.createdAt);
-          return cd && cd.getFullYear() === d.getFullYear() && cd.getMonth() === d.getMonth();
-        }).length;
-        const monthConverted = convertedLeads.filter(l => {
-          const cd = toDateObj(l.completedAt) || toDateObj(l.createdAt);
-          return cd && cd.getFullYear() === d.getFullYear() && cd.getMonth() === d.getMonth();
-        }).length;
-        const denom = Math.max(monthTotal, monthConverted);
-        const rate = denom > 0 ? Math.round((monthConverted / denom) * 100) : 0;
-        chartData.push({
-          label: d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }),
-          rate,
-          converted: monthConverted,
-          total: monthTotal
-        });
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const key = `${yyyy}-${mm}`;
+      return {
+        key,
+        sortKey: new Date(yyyy, d.getMonth(), 1).getTime(),
+        label: d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' })
+      };
+    };
+
+    filteredLeads.forEach((l) => {
+      const createdDate = toDateObj(l.createdAt);
+      if (createdDate) {
+        const { key, sortKey, label } = getBucket(createdDate);
+        const existing = bucketMap.get(key) || { sortKey, label, total: 0, converted: 0 };
+        existing.total += 1;
+        bucketMap.set(key, existing);
       }
-    }
+      if (l.status === 'Converted') {
+        const convDate = toDateObj(l.completedAt) || createdDate;
+        if (convDate) {
+          const { key, sortKey, label } = getBucket(convDate);
+          const existing = bucketMap.get(key) || { sortKey, label, total: 0, converted: 0 };
+          existing.converted += 1;
+          bucketMap.set(key, existing);
+        }
+      }
+    });
+
+    const chartData = Array.from(bucketMap.values())
+      .sort((a, b) => a.sortKey - b.sortKey)
+      .map((b) => {
+        const denom = Math.max(b.total, b.converted);
+        const rate = denom > 0 ? Math.round((b.converted / denom) * 100) : 0;
+        return {
+          label: b.label,
+          rate,
+          converted: b.converted,
+          total: b.total
+        };
+      });
 
     return {
       totalLeadsCount,
@@ -311,7 +326,7 @@ export default function FounderTelecallerPage() {
                     Conversion Rate Statistics
                   </h2>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    {statsPeriod === 'daily' ? 'Daily conversion rate over the last 14 days' : 'Monthly conversion rate over the last 12 months'}
+                    {statsPeriod === 'daily' ? 'Daily conversion rate' : 'Monthly conversion rate'}
                     {selectedTelecaller !== 'all' ? ` • ${getTelecallerName(selectedTelecaller)}` : ' • All Telecallers'}
                   </p>
                 </div>
