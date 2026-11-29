@@ -77,7 +77,7 @@ export function FounderSidebar() {
           snapshot.docChanges().forEach(change => {
             if (change.type === 'added') {
               const data = change.doc.data();
-              if (data.uid !== currentUser.uid) {
+              if (data.uid !== currentUser.uid && typeof data.roomId === 'string' && data.roomId.startsWith(`${currentUser.uid}_`)) {
                 hasNew = true;
               }
             }
@@ -85,7 +85,7 @@ export function FounderSidebar() {
 
           snapshot.forEach(doc => {
             const data = doc.data();
-            if (data.uid !== currentUser.uid && typeof data.read !== 'undefined') {
+            if (data.uid !== currentUser.uid && typeof data.read !== 'undefined' && typeof data.roomId === 'string' && data.roomId.startsWith(`${currentUser.uid}_`)) {
               count++;
             }
           });
