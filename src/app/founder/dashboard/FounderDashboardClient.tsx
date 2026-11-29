@@ -32,7 +32,6 @@ interface AttendanceRecord {
 export default function FounderDashboard() {
   const { showAlert, showConfirm } = useModal();
   const [teamMembers, setTeamMembers] = useState<AttendanceRecord[]>([]);
-  const [standupRoleFilter, setStandupRoleFilter] = useState<'All' | 'Developer' | 'Telecaller'>('All');
   const [recentProjects, setRecentProjects] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   
@@ -75,45 +74,88 @@ export default function FounderDashboard() {
       try {
         const today = new Date();
 
-        // 1. Fetch team members and users
+        // 1. Fetch team members, users, and leads
         const teamSnap = await getDocs(collection(db, 'team_members'));
         const usersSnap = await getDocs(collection(db, 'users')).catch(() => null);
+        const leadsSnap = await getDocs(collection(db, 'leads')).catch(() => null);
 
-        // Map UID -> email from users collection (fallback if attendance doc doesn't have email)
-        const uidToEmail = new Map<string, string>();
-        if (usersSnap) {
-          usersSnap.docs.forEach(uDoc => {
-            const uData = uDoc.data();
-            if (uData.email) {
-              uidToEmail.set(uDoc.id, uData.email.trim().toLowerCase());
-            }
-          });
-        }
+        // Combined map of all team members (Developers, Telecallers, Staff)
+        const allMembers = new Map<string, { id: string; email: string; name?: string; role: string }>();
 
-        // Map normalized email -> team member record
-        const emailToMember = new Map<string, { id: string; email: string; name?: string; role: string; status?: string }>();
+        const normalizeRole = (r?: string) => {
+          const lower = (r || '').trim().toLowerCase();
+          if (lower === 'telecaller') return 'Telecaller';
+          if (lower === 'developer' || lower === 'dev') return 'Developer';
+          if (lower === 'designer') return 'Designer';
+          if (!lower || lower === 'member') return 'Developer';
+          return r ? r.trim() : 'Developer';
+        };
+
+        // Load all from team_members
         teamSnap.docs.forEach(teamDoc => {
-          const teamData = teamDoc.data();
-          if (teamData.email) {
-            const normEmail = teamData.email.trim().toLowerCase();
-            emailToMember.set(normEmail, {
+          const d = teamDoc.data();
+          if (d.email) {
+            const normEmail = d.email.trim().toLowerCase();
+            const r = (d.role || '').trim();
+            const s = (d.status || 'Active').trim().toLowerCase();
+            if (normEmail === 'founder@flyggo.in' || normEmail === 'founder@flyggo.com' || r.toLowerCase() === 'founder') {
+              return;
+            }
+            if (s === 'suspended' || s === 'blocked' || s === 'inactive') {
+              return;
+            }
+            allMembers.set(normEmail, {
               id: teamDoc.id,
-              email: teamData.email.trim(),
-              name: (teamData.name || teamData.displayName || '').trim(),
-              role: (teamData.role || '').trim(),
-              status: (teamData.status || 'Active').trim()
+              email: d.email.trim(),
+              name: (d.name || d.displayName || '').trim(),
+              role: normalizeRole(r)
             });
           }
         });
 
-        // Helper to check if role should be tracked on attendance standup
-        const isTrackedMember = (role: string, status: string = 'Active') => {
-          const r = (role || '').trim().toLowerCase();
-          const s = (status || '').trim().toLowerCase();
-          if (s === 'suspended' || s === 'blocked' || s === 'inactive') return false;
-          // Track Developers, Telecallers, and any active non-founder team roles
-          return r === 'developer' || r === 'telecaller' || (r !== 'founder' && r !== 'admin' && r !== '');
-        };
+        // Also load from users collection if any non-founder user exists there
+        if (usersSnap) {
+          usersSnap.docs.forEach(uDoc => {
+            const d = uDoc.data();
+            const uEmail = (d.email || '').trim().toLowerCase();
+            if (uEmail && !allMembers.has(uEmail)) {
+              const r = (d.role || '').trim();
+              if (
+                uEmail !== 'founder@flyggo.in' &&
+                uEmail !== 'founder@flyggo.com' &&
+                r.toLowerCase() !== 'founder'
+              ) {
+                allMembers.set(uEmail, {
+                  id: uDoc.id,
+                  email: d.email.trim(),
+                  name: (d.name || d.displayName || '').trim(),
+                  role: normalizeRole(r)
+                });
+              }
+            }
+          });
+        }
+
+        // Also ensure any telecaller who logged leads is recognized
+        if (leadsSnap) {
+          leadsSnap.docs.forEach(lDoc => {
+            const d = lDoc.data();
+            const creatorEmail = (d.createdBy || '').trim().toLowerCase();
+            if (creatorEmail && !allMembers.has(creatorEmail)) {
+              if (
+                creatorEmail !== 'founder@flyggo.in' &&
+                creatorEmail !== 'founder@flyggo.com'
+              ) {
+                allMembers.set(creatorEmail, {
+                  id: '',
+                  email: (d.createdBy || '').trim(),
+                  name: (d.createdByName || d.createdBy.split('@')[0] || '').trim(),
+                  role: 'Telecaller'
+                });
+              }
+            }
+          });
+        }
 
         // 2. Fetch ALL attendance records across all users
         const attendanceQuery = collectionGroup(db, 'attendance');
@@ -129,83 +171,82 @@ export default function FounderDashboard() {
 
           // Resolve email from data or from user UID parent path
           const userUid = docSnap.ref.parent?.parent?.id;
-          const rawEmail = (data.email || (userUid ? uidToEmail.get(userUid) : '') || '').trim();
+          let rawEmail = (data.email || '').trim();
+          if (!rawEmail && userUid && usersSnap) {
+            const uMatch = usersSnap.docs.find(u => u.id === userUid);
+            if (uMatch?.data().email) rawEmail = uMatch.data().email.trim();
+          }
+
           const normEmail = rawEmail.toLowerCase();
           if (!normEmail) return;
 
-          // Look up member
-          const member = emailToMember.get(normEmail);
-          if (!member) return; // Hide deleted / non-team users
+          // Skip founder
+          if (normEmail === 'founder@flyggo.in' || normEmail === 'founder@flyggo.com') return;
 
-          // Check if tracked role
-          if (!isTrackedMember(member.role, member.status)) return;
+          const member = allMembers.get(normEmail);
+          const memberName = member?.name || (data.name || data.displayName || '').trim();
+          const memberRole = member?.role || normalizeRole(data.role);
+          if (memberRole.toLowerCase() === 'founder') return;
 
           const status = getAttendanceStatus(data);
           const timeString = getAttendanceTime(data);
-          const defaultTask = member.role.toLowerCase() === 'telecaller' ? 'Telecalling Follow-ups' : 'N/A';
+          const defaultTask = memberRole.toLowerCase() === 'telecaller' ? 'Telecalling Follow-ups' : 'N/A';
           const task = data.task || (status !== 'Absent' ? defaultTask : 'Not marked yet');
           const description = data.description || '';
 
           if (processedEmails.has(normEmail)) {
-            // If already processed, upgrade to Present/Late if existing was Absent
             const idx = fetchedRecords.findIndex(r => r.email.toLowerCase() === normEmail);
             if (idx >= 0 && fetchedRecords[idx].status === 'Absent' && status !== 'Absent') {
               fetchedRecords[idx] = {
-                email: member.email,
-                name: member.name,
-                role: member.role || 'Member',
+                email: member?.email || rawEmail,
+                name: memberName,
+                role: memberRole,
                 task,
                 description,
                 timeString,
                 status,
-                memberDocId: member.id
+                memberDocId: member?.id
               };
             }
             return;
           }
 
           fetchedRecords.push({
-            email: member.email,
-            name: member.name,
-            role: member.role || 'Member',
+            email: member?.email || rawEmail,
+            name: memberName,
+            role: memberRole,
             task,
             description,
             timeString,
             status,
-            memberDocId: member.id
+            memberDocId: member?.id
           });
           processedEmails.add(normEmail);
         });
 
-        // 4. For any active Developer / Telecaller who didn't mark attendance today, mark as Absent
-        teamSnap.docs.forEach(teamDoc => {
-          const teamData = teamDoc.data();
-          const role = (teamData.role || '').toString().trim();
-          const memberStatus = (teamData.status || 'Active').toString().trim();
-          if (teamData.email && isTrackedMember(role, memberStatus)) {
-            const normEmail = teamData.email.trim().toLowerCase();
-            if (!processedEmails.has(normEmail)) {
-              fetchedRecords.push({
-                email: teamData.email.trim(),
-                name: (teamData.name || teamData.displayName || '').trim(),
-                role: role || 'Member',
-                task: 'N/A',
-                description: 'Did not mark attendance',
-                timeString: '--:--',
-                status: 'Absent',
-                memberDocId: teamDoc.id
-              });
-              processedEmails.add(normEmail);
-            }
+        // 4. For any registered team member who hasn't checked in today, mark as Absent
+        allMembers.forEach((mem, normEmail) => {
+          if (!processedEmails.has(normEmail)) {
+            fetchedRecords.push({
+              email: mem.email,
+              name: mem.name,
+              role: mem.role,
+              task: 'N/A',
+              description: 'Did not mark attendance',
+              timeString: '--:--',
+              status: 'Absent',
+              memberDocId: mem.id
+            });
+            processedEmails.add(normEmail);
           }
         });
 
-        // Sort so Present / Late come first, then by role (Telecaller, Developer)
+        // Sort: Present and Late first, then Absent
         fetchedRecords.sort((a, b) => {
           const rank = (s: string) => s === 'Present' ? 0 : s === 'Late' ? 1 : 2;
           const diff = rank(a.status) - rank(b.status);
           if (diff !== 0) return diff;
-          return (a.role || '').localeCompare(b.role || '');
+          return a.email.localeCompare(b.email);
         });
 
         setTeamMembers(fetchedRecords);
@@ -457,41 +498,13 @@ export default function FounderDashboard() {
 
         {/* Today's Team Standup */}
         <div className="bg-card border border-border p-5 rounded-xl col-span-12 lg:col-span-8 shadow-sm min-h-[300px]">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">
-                Today's Team Standup
-              </h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Attendance &amp; daily updates for Developers &amp; Telecallers
-              </p>
-            </div>
-            
-            <div className="flex items-center gap-1 bg-secondary/50 p-1 rounded-lg border border-border shrink-0">
-              {(['All', 'Developer', 'Telecaller'] as const).map((tab) => {
-                const count = tab === 'All' 
-                  ? teamMembers.length 
-                  : teamMembers.filter(m => (m.role || '').toLowerCase() === tab.toLowerCase()).length;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setStandupRoleFilter(tab)}
-                    className={cn(
-                      "px-2.5 py-1 text-xs font-medium rounded-md transition-all flex items-center gap-1.5",
-                      standupRoleFilter === tab
-                        ? "bg-background text-foreground shadow-xs font-semibold"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    <span>{tab === 'All' ? 'All Roles' : tab === 'Developer' ? 'Developers' : 'Telecallers'}</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-secondary text-muted-foreground font-mono">
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold text-foreground">
+              Today's Team Standup
+            </h2>
+            <Link href="/founder/team" className="text-xs text-muted-foreground hover:text-foreground">
+              View All
+            </Link>
           </div>
 
           <div className="space-y-4">
@@ -499,25 +512,15 @@ export default function FounderDashboard() {
               <p className="text-sm text-muted-foreground">Loading attendance...</p>
             ) : teamMembers.length === 0 ? (
               <p className="text-sm text-muted-foreground">No team members found.</p>
-            ) : (() => {
-              const displayed = teamMembers.filter(m => {
-                if (standupRoleFilter === 'All') return true;
-                return (m.role || '').toLowerCase() === standupRoleFilter.toLowerCase();
-              });
-
-              if (displayed.length === 0) {
-                return (
-                  <p className="text-sm text-muted-foreground">
-                    No {standupRoleFilter.toLowerCase()}s found.
-                  </p>
-                );
-              }
-
-              return displayed.map((member, i) => {
+            ) : (
+              teamMembers.map((member, i) => {
                 const statusColor = 
                   member.status === 'Present' ? 'bg-green-500' : 
                   member.status === 'Late' ? 'bg-yellow-500' : 'bg-red-500';
-                const isTelecaller = (member.role || '').toLowerCase() === 'telecaller';
+                const roleLower = (member.role || '').toLowerCase();
+                const isTelecaller = roleLower === 'telecaller';
+                const isDeveloper = roleLower === 'developer';
+                const isDesigner = roleLower === 'designer';
                 return (
                   <div key={i} className="flex items-center justify-between border-b border-border pb-4 last:border-0 last:pb-0">
                     <div className="flex items-center gap-3">
@@ -535,7 +538,11 @@ export default function FounderDashboard() {
                               "text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider",
                               isTelecaller
                                 ? "bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border border-purple-200 dark:border-purple-800"
-                                : "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
+                                : isDeveloper
+                                ? "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
+                                : isDesigner
+                                ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
+                                : "bg-secondary text-secondary-foreground border border-border"
                             )}>
                               {member.role}
                             </span>
@@ -573,8 +580,8 @@ export default function FounderDashboard() {
                     </div>
                   </div>
                 );
-              });
-            })()}
+              })
+            )}
           </div>
         </div>
 
