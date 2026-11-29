@@ -85,6 +85,18 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
             const data = docSnap.data();
             setHasMarkedAttendance(true);
             setAttendanceData(data);
+            if (currentUser.email) {
+              await setDoc(doc(db, 'users', currentUser.uid), {
+                email: currentUser.email.trim().toLowerCase(),
+                lastAttendanceDate: data.dateId || getTodayDocId(),
+                lastAttendanceStatus: data.status || 'Present',
+                lastCheckInTime: data.timeString || data.checkInTime || '--:--',
+                lastTask: data.task || 'N/A',
+                lastDescription: data.description || '',
+                lastAttendanceTimestamp: data.timestamp || Date.now(),
+                updatedAt: serverTimestamp()
+              }, { merge: true }).catch(() => {});
+            }
           } else {
             setHasMarkedAttendance(false);
           }
@@ -140,12 +152,18 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
       setHasMarkedAttendance(true);
       setAttendanceData(newData);
 
-      // Sync uid and today's attendance summary onto team_members & users so Founder Portal updates immediately
+      // Sync uid and today's attendance summary onto users/{uid} (always writable by the signed-in user) and team_members
       if (user.email) {
         const normEmail = user.email.trim().toLowerCase();
         await setDoc(doc(db, 'users', user.uid), {
           email: normEmail,
           role: userRole || 'developer',
+          lastAttendanceDate: paddedDate,
+          lastAttendanceStatus: newData.status,
+          lastCheckInTime: timeString,
+          lastTask: finalTaskName,
+          lastDescription: description,
+          lastAttendanceTimestamp: newData.timestamp,
           updatedAt: serverTimestamp()
         }, { merge: true }).catch(() => {});
 

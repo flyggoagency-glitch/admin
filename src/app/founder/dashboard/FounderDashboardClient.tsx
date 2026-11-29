@@ -60,6 +60,7 @@ export default function FounderDashboard() {
   useEffect(() => {
     const auth = getAuth();
     let unsubTeam: (() => void) | null = null;
+    let unsubUsers: (() => void) | null = null;
     let unsubAttendance: (() => void) | null = null;
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -136,12 +137,35 @@ export default function FounderDashboard() {
           }
         });
 
-        // Also map users collection UIDs to email for parent path resolution
+        // Also map users collection UIDs to email and merge synced attendance summary if present
+        const emailToUids = new Map<string, Set<string>>();
+        allMembers.forEach((mem, normEmail) => {
+          if (mem.uid) {
+            emailToUids.set(normEmail, new Set([mem.uid]));
+          }
+        });
+
         if (usersSnap) {
           usersSnap.docs.forEach(uDoc => {
             const d = uDoc.data();
             if (d.email) {
-              uidToEmail.set(uDoc.id, d.email.trim().toLowerCase());
+              const uEmail = d.email.trim().toLowerCase();
+              uidToEmail.set(uDoc.id, uEmail);
+              const existingMem = allMembers.get(uEmail);
+              if (existingMem) {
+                if (!emailToUids.has(uEmail)) {
+                  emailToUids.set(uEmail, new Set());
+                }
+                emailToUids.get(uEmail)!.add(uDoc.id);
+                if (!existingMem.lastAttendanceDate && d.lastAttendanceDate) {
+                  existingMem.lastAttendanceDate = d.lastAttendanceDate;
+                  existingMem.lastAttendanceStatus = d.lastAttendanceStatus;
+                  existingMem.lastCheckInTime = d.lastCheckInTime;
+                  existingMem.lastTask = d.lastTask;
+                  existingMem.lastDescription = d.lastDescription;
+                  existingMem.lastAttendanceTimestamp = d.lastAttendanceTimestamp;
+                }
+              }
             }
           });
         }
@@ -156,14 +180,14 @@ export default function FounderDashboard() {
           console.warn("collectionGroup attendance query failed:", cgErr);
         }
 
-        // Also query direct user subcollection for each team member to guarantee 100% detection
-        for (const [, mem] of allMembers.entries()) {
-          if (mem.uid) {
+        // Also query direct user subcollection for every known UID of each team member
+        for (const [normEmail, uids] of emailToUids.entries()) {
+          for (const uid of uids) {
             try {
-              const uSnap = await getDocs(collection(db, 'users', mem.uid, 'attendance'));
+              const uSnap = await getDocs(collection(db, 'users', uid, 'attendance'));
               uSnap.docs.forEach(d => attendanceDocs.push(d));
             } catch (uErr) {
-              console.warn(`Could not fetch direct attendance for ${mem.email}:`, uErr);
+              console.warn(`Could not fetch direct attendance for ${normEmail} (${uid}):`, uErr);
             }
           }
         }
@@ -363,6 +387,11 @@ export default function FounderDashboard() {
         fetchAttendance();
       }, () => {});
     }
+    if (!unsubUsers) {
+      unsubUsers = onSnapshot(collection(db, 'users'), () => {
+        fetchAttendance();
+      }, () => {});
+    }
     if (!unsubAttendance) {
       unsubAttendance = onSnapshot(collectionGroup(db, 'attendance'), () => {
         fetchAttendance();
@@ -373,6 +402,7 @@ export default function FounderDashboard() {
   return () => {
     unsubscribe();
     if (unsubTeam) unsubTeam();
+    if (unsubUsers) unsubUsers();
     if (unsubAttendance) unsubAttendance();
   };
 }, [refreshTrigger]);
