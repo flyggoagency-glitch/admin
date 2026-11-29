@@ -68,9 +68,14 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
   useEffect(() => {
     const fetchFounder = async () => {
       try {
-        const usersSnap = await getDocs(
+        let usersSnap = await getDocs(
           query(collection(db, 'users'), where('role', 'in', ['Founder', 'founder']))
         );
+        if (usersSnap.empty) {
+          usersSnap = await getDocs(
+            query(collection(db, 'users'), where('email', 'in', ['founder@flyggo.in', 'founder@flyggo.com']))
+          );
+        }
         if (!usersSnap.empty) {
           const founderDoc = usersSnap.docs[0];
           setFounderUid(founderDoc.id);
@@ -190,21 +195,11 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
       });
     }
 
-    // Strict same-team access: find only teams containing current user
+    // Strict same-team access: collect only teammates who share a team with the current user (1-on-1 chats, no group room)
     const myTeams = teams.filter((t) => t.memberEmails.includes(myEmail));
     const peerEmails = new Set<string>();
 
     myTeams.forEach((team) => {
-      list.push({
-        key: `team_${team.id}`,
-        roomId: `team_${team.id}`,
-        name: team.name,
-        role: 'Team Group',
-        picUrl: '',
-        isGroup: true,
-        subtitle: `${team.memberEmails.length} members`
-      });
-
       team.memberEmails.forEach((em) => {
         if (em !== myEmail) {
           peerEmails.add(em);

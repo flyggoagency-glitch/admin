@@ -46,6 +46,7 @@ rules_version = '2';
 //   - email: string (optional, max 150)
 //   - uid: string (optional, must match userId)
 //   - role: string (optional, max 30)
+//   - messagesReceivedToday: number (optional, >= 0)
 //   - updatedAt: timestamp|number (optional)
 //   - createdAt: timestamp|number (optional)
 //
@@ -293,7 +294,7 @@ service cloud.firestore {
                'checkInTime', 'checkOutTime', 'isLate', 'isEarlySignOut',
                'earlyReason', 'workNote', 'status', 'date', 'dateId',
                'isoDate', 'unpaddedDate', 'email', 'uid', 'role',
-               'updatedAt', 'createdAt'
+               'messagesReceivedToday', 'updatedAt', 'createdAt'
              ]) &&
              isValidOptionalString('task', 0, 200) &&
              isValidOptionalString('description', 0, 2000) &&
@@ -313,6 +314,7 @@ service cloud.firestore {
              isValidOptionalString('email', 0, 150) &&
              (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
              isValidOptionalString('role', 0, 30) &&
+             (!('messagesReceivedToday' in data) || (data.messagesReceivedToday is number && data.messagesReceivedToday >= 0)) &&
              isValidOptionalTimestampOrNumber('updatedAt') &&
              isValidOptionalTimestampOrNumber('createdAt');
     }
@@ -467,7 +469,11 @@ service cloud.firestore {
     // ===============================================================
 
     match /users/{userId} {
-      allow read: if isOwner(userId) || isFounder();
+      allow read: if isOwner(userId) ||
+                     isFounder() ||
+                     (isAuthenticated() &&
+                      (resource.data.role in ['Founder', 'founder'] ||
+                       resource.data.email in ['founder@flyggo.in', 'founder@flyggo.com']));
       allow create: if isOwner(userId) &&
                        isValidUser(request.resource.data) &&
                        (isFounderEmail() || !('role' in request.resource.data) || !(request.resource.data.role in ['Founder', 'founder']));
