@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { Send, Loader2, Trash2, Users } from 'lucide-react';
+import { Send, Loader2, Trash2, Users, MessageSquare } from 'lucide-react';
 import { db, auth } from '@/lib/firebase';
 import { collection, query, onSnapshot, addDoc, serverTimestamp, doc, getDocs, where, deleteDoc, updateDoc } from 'firebase/firestore';
 import { onAuthStateChanged, User } from 'firebase/auth';
@@ -56,7 +56,7 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
   const [founderInfo, setFounderInfo] = useState({ name: 'Founder', role: 'Founder', picUrl: '' });
   const [teams, setTeams] = useState<TeamDoc[]>([]);
   const [allMembers, setAllMembers] = useState<MemberDoc[]>([]);
-  const [selectedRoomKey, setSelectedRoomKey] = useState<string>('founder');
+  const [selectedRoomKey, setSelectedRoomKey] = useState<string | null>(null);
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -225,7 +225,7 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
   }, [user, founderUid, founderInfo, teams, allMembers]);
 
   const activeTarget = useMemo(() => {
-    return chatTargets.find((t) => t.key === selectedRoomKey) || chatTargets[0] || null;
+    return selectedRoomKey ? chatTargets.find((t) => t.key === selectedRoomKey) || null : null;
   }, [chatTargets, selectedRoomKey]);
 
   useEffect(() => {
@@ -422,7 +422,9 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
 
         {/* Chat Area */}
         <div className="flex-1 flex flex-col min-w-0">
-          <div className="p-4 border-b border-border bg-secondary/30 flex items-center gap-3">
+          {activeTarget ? (
+            <>
+              <div className="p-4 border-b border-border bg-secondary/30 flex items-center gap-3">
             <div className="w-9 h-9 rounded-full bg-secondary border border-border flex items-center justify-center overflow-hidden shrink-0">
               {activeTarget?.isGroup ? (
                 <Users className="w-4 h-4 text-purple-600 dark:text-purple-400" />
@@ -517,6 +519,14 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
               Send
             </button>
           </form>
+            </>
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center bg-card text-muted-foreground">
+              <MessageSquare className="w-12 h-12 mb-4 opacity-20" />
+              <p className="text-sm font-medium">Select a conversation</p>
+              <p className="text-xs opacity-70 mt-1">Choose someone from the list to view messages</p>
+            </div>
+          )}
         </div>
       </div>
     </div>
