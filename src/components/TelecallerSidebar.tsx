@@ -143,15 +143,20 @@ export function TelecallerSidebar() {
   };
 
   const handleSignOutClick = async () => {
-    await fetchDailyReport();
     const currentHour = new Date().getHours();
     
-    // Telecaller designated shift ends at 5:00 PM (17:00)
-    if (currentHour < 17) {
-      setShowEarlySignOutModal(true);
-    } else {
-      setShowSignOutModal(true);
+    // Telecaller designated shift ends at 6:00 PM (18:00)
+    if (currentHour < 18) {
+      await showAlert({
+        title: "Shift Active",
+        message: "Can't sign out before shift ends (6:00 PM).",
+        type: "warning"
+      });
+      return;
     }
+
+    await fetchDailyReport();
+    setShowSignOutModal(true);
   };
 
   const getTodayDocId = () => {
