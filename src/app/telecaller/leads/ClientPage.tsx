@@ -81,6 +81,34 @@ export default function TelecallerLeadsPage() {
     return () => unsubscribeAuth();
   }, []);
 
+  const notifyFounderForConversionApproval = async (leadId: string, leadName: string, leadPhone: string) => {
+    if (!auth.currentUser || !auth.currentUser.email) return;
+    try {
+      const usersSnap = await getDocs(collection(db, 'users'));
+      if (!usersSnap.empty) {
+        const founderDoc =
+          usersSnap.docs.find((d) => (d.data().role || '').toString().trim().toLowerCase() === 'founder') ||
+          usersSnap.docs[0];
+        const founderUid = founderDoc.id;
+        const roomId = `${founderUid}_${auth.currentUser.email}`;
+
+        await addDoc(collection(db, 'team_messages'), {
+          text: `I have requested conversion approval for lead: **${leadName || 'Unknown'}** (${leadPhone || 'No phone'}). Please review.`,
+          leadId,
+          uid: auth.currentUser.uid,
+          roomId,
+          createdAt: serverTimestamp(),
+          senderName: auth.currentUser.displayName || auth.currentUser.email.split('@')[0],
+          senderRole: 'Telecaller',
+          senderPicUrl: auth.currentUser.photoURL || '',
+          read: false
+        });
+      }
+    } catch (msgErr) {
+      console.error("Failed to send automatic notification message to founder:", msgErr);
+    }
+  };
+
   const handleAddLead = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -99,10 +127,11 @@ export default function TelecallerLeadsPage() {
     }
 
     try {
+      const isDirectConvert = formData.status === 'Converted';
       const payload: any = {
         name: formData.name,
         phone: formData.phone,
-        status: formData.status,
+        status: isDirectConvert ? 'Pending Conversion' : formData.status,
         notes: formData.notes,
         createdBy: userEmail,
         createdAt: serverTimestamp()
@@ -111,11 +140,12 @@ export default function TelecallerLeadsPage() {
       if ((formData.status === 'Follow-up' || formData.status === 'Meeting Scheduled') && formData.followUpDate) {
         payload.followUpDate = formData.followUpDate;
       }
-      if (formData.status === 'Converted') {
-        payload.completedAt = serverTimestamp();
-      }
 
-      await addDoc(collection(db, 'leads'), payload);
+      const newLeadRef = await addDoc(collection(db, 'leads'), payload);
+
+      if (isDirectConvert) {
+        await notifyFounderForConversionApproval(newLeadRef.id, formData.name, formData.phone);
+      }
       
       setIsModalOpen(false);
       setFormData({ name: '', phone: '', status: 'Follow-up', notes: '', followUpDate: '' });
@@ -140,33 +170,12 @@ export default function TelecallerLeadsPage() {
           status: 'Pending Conversion'
         });
 
-        // Send a message to the founder's inbox automatically
-        if (auth.currentUser && auth.currentUser.email) {
-          try {
-            const usersSnap = await getDocs(collection(db, 'users'));
-            if (!usersSnap.empty) {
-              const founderDoc = usersSnap.docs[0];
-              const founderUid = founderDoc.id;
-              const roomId = `${founderUid}_${auth.currentUser.email}`;
-              
-              const leadDetails = leads.find(l => l.id === confirmAction.leadId);
-              
-              await addDoc(collection(db, 'team_messages'), {
-                text: `I have requested conversion approval for lead: **${leadDetails?.name || 'Unknown'}** (${leadDetails?.phone || 'No phone'}). Please review.`,
-                leadId: confirmAction.leadId,
-                uid: auth.currentUser.uid,
-                roomId: roomId,
-                createdAt: serverTimestamp(),
-                senderName: auth.currentUser.displayName || auth.currentUser.email.split('@')[0],
-                senderRole: 'Telecaller',
-                senderPicUrl: auth.currentUser.photoURL || '',
-                read: false
-              });
-            }
-          } catch (msgErr) {
-            console.error("Failed to send automatic notification message to founder:", msgErr);
-          }
-        }
+        const leadDetails = leads.find(l => l.id === confirmAction.leadId);
+        await notifyFounderForConversionApproval(
+          confirmAction.leadId,
+          leadDetails?.name || 'Unknown',
+          leadDetails?.phone || 'No phone'
+        );
       } else if (confirmAction.type === 'delete') {
         await deleteDoc(doc(db, 'leads', confirmAction.leadId));
       }
