@@ -6,6 +6,7 @@ import { collection, query, getDocs, addDoc, deleteDoc, doc, serverTimestamp } f
 import { Plus, Briefcase, Calendar, Trash2, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
+import { onAuthStateChanged } from 'firebase/auth';
 import { useModal } from '@/components/CustomModalProvider';
 
 interface Project {
@@ -90,9 +91,17 @@ export default function ProjectAssignmentsPage() {
       }
     }
 
-    Promise.all([fetchProjects(), fetchTeam()]).then(() => {
-      setLoading(false);
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (user) {
+        Promise.all([fetchProjects(), fetchTeam()]).then(() => {
+          setLoading(false);
+        });
+      } else {
+        setLoading(false);
+      }
     });
+
+    return () => unsubscribe();
   }, []);
 
   const handleCreateProject = async (e: React.FormEvent) => {
@@ -375,17 +384,20 @@ export default function ProjectAssignmentsPage() {
                     >
                       <option value="" disabled>Where did you get this client from?</option>
                       <option value="Referral">Referral</option>
-                      <option value="Call">Call</option>
+                      <option value="Call">Call (Telecaller)</option>
                       <option value="From Founder">From Founder</option>
                     </select>
                   </div>
-                  {clientSource === 'Call' && (
+                  {(clientSource === '' || clientSource === 'Call') && (
                     <div>
                       <label className="block text-sm font-medium text-foreground mb-1">Telecaller</label>
                       <select
                         value={sourceTelecaller}
-                        onChange={e => setSourceTelecaller(e.target.value)}
-                        required
+                        onChange={e => {
+                          setSourceTelecaller(e.target.value);
+                          if (e.target.value) setClientSource('Call');
+                        }}
+                        required={clientSource === 'Call'}
                         className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                       >
                         <option value="" disabled>Select telecaller...</option>
