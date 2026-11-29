@@ -36,7 +36,7 @@ export default function TelecallerLeadsPage() {
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
-    status: 'Interested',
+    status: 'Follow-up',
     notes: '',
     followUpDate: ''
   });
@@ -108,14 +108,17 @@ export default function TelecallerLeadsPage() {
         createdAt: serverTimestamp()
       };
       
-      if (formData.status === 'Follow-up' && formData.followUpDate) {
+      if ((formData.status === 'Follow-up' || formData.status === 'Meeting Scheduled') && formData.followUpDate) {
         payload.followUpDate = formData.followUpDate;
+      }
+      if (formData.status === 'Converted') {
+        payload.completedAt = serverTimestamp();
       }
 
       await addDoc(collection(db, 'leads'), payload);
       
       setIsModalOpen(false);
-      setFormData({ name: '', phone: '', status: 'Interested', notes: '', followUpDate: '' });
+      setFormData({ name: '', phone: '', status: 'Follow-up', notes: '', followUpDate: '' });
     } catch (err: any) {
       if (err?.code === 'permission-denied') {
         setError('Permission Denied: Your database rules do not allow creating leads yet. Please contact the administrator.');
@@ -274,7 +277,7 @@ export default function TelecallerLeadsPage() {
                       <span className={`px-2.5 py-1 rounded-full text-xs font-semibold
                         ${lead.status === 'Converted' ? 'bg-emerald-500 text-white dark:bg-emerald-600' : ''}
                         ${lead.status === 'Pending Conversion' ? 'bg-purple-500 text-white dark:bg-purple-600' : ''}
-                        ${lead.status === 'Interested' ? 'bg-blue-500 text-white dark:bg-blue-600' : ''}
+                        ${lead.status === 'Meeting Scheduled' || lead.status === 'Interested' ? 'bg-blue-500 text-white dark:bg-blue-600' : ''}
                         ${lead.status === 'Follow-up' ? 'bg-orange-500 text-white dark:bg-orange-600' : ''}
                       `}>
                         {lead.status}
@@ -452,20 +455,23 @@ export default function TelecallerLeadsPage() {
                     onChange={(e) => setFormData({...formData, status: e.target.value})}
                     className="w-full bg-background border border-border rounded-lg py-2.5 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-ring transition-all appearance-none"
                   >
-                    <option value="Interested">Interested</option>
                     <option value="Follow-up">Follow-up</option>
+                    <option value="Meeting Scheduled">Meeting Scheduled</option>
+                    <option value="Converted">Converted</option>
                   </select>
                 </div>
 
                 <AnimatePresence>
-                  {formData.status === 'Follow-up' && (
+                  {(formData.status === 'Follow-up' || formData.status === 'Meeting Scheduled') && (
                     <motion.div 
                       initial={{ opacity: 0, height: 0, marginTop: 0 }} 
                       animate={{ opacity: 1, height: 'auto', marginTop: 12 }} 
                       exit={{ opacity: 0, height: 0, marginTop: 0 }} 
                       className="space-y-1.5 overflow-hidden"
                     >
-                      <label className="text-sm font-medium text-foreground">Follow-up Date & Time <span className="text-red-500">*</span></label>
+                      <label className="text-sm font-medium text-foreground">
+                        {formData.status === 'Meeting Scheduled' ? 'Meeting Date & Time' : 'Follow-up Date & Time'} {formData.status === 'Follow-up' && <span className="text-red-500">*</span>}
+                      </label>
                       <input
                         type="datetime-local"
                         required={formData.status === 'Follow-up'}

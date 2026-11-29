@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from 'react';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { db, auth } from '@/lib/firebase';
 import { collection, query, onSnapshot, doc, updateDoc, serverTimestamp, addDoc, deleteDoc, getDocs } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -194,75 +194,70 @@ export default function FounderTelecallerPage() {
     const convertedCount = convertedLeads.length;
     const overallRate = totalLeadsCount > 0 ? Math.round((convertedCount / totalLeadsCount) * 100) : 0;
 
-    const bucketMap = new Map<string, { sortKey: number; label: string; total: number; converted: number }>();
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const monthShort = now.toLocaleDateString('en-US', { month: 'short' });
 
-    const getBucket = (d: Date) => {
-      if (statsPeriod === 'daily') {
-        const yyyy = d.getFullYear();
-        const mm = String(d.getMonth() + 1).padStart(2, '0');
-        const dd = String(d.getDate()).padStart(2, '0');
-        const key = `${yyyy}-${mm}-${dd}`;
-        return {
-          key,
-          sortKey: new Date(yyyy, d.getMonth(), d.getDate()).getTime(),
-          label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-        };
-      }
-      if (statsPeriod === 'weekly') {
-        const day = d.getDay();
-        const diffToMonday = (day + 6) % 7;
-        const weekStart = new Date(d.getFullYear(), d.getMonth(), d.getDate() - diffToMonday);
-        const yyyy = weekStart.getFullYear();
-        const mm = String(weekStart.getMonth() + 1).padStart(2, '0');
-        const dd = String(weekStart.getDate()).padStart(2, '0');
-        const key = `W-${yyyy}-${mm}-${dd}`;
-        return {
-          key,
-          sortKey: weekStart.getTime(),
-          label: `Wk ${weekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
-        };
-      }
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      const key = `${yyyy}-${mm}`;
-      return {
-        key,
-        sortKey: new Date(yyyy, d.getMonth(), 1).getTime(),
-        label: d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' })
-      };
-    };
+    const chartData: { label: string; tooltipLabel: string; converted: number; total: number }[] = [];
 
-    filteredLeads.forEach((l) => {
-      const createdDate = toDateObj(l.createdAt);
-      if (createdDate) {
-        const { key, sortKey, label } = getBucket(createdDate);
-        const existing = bucketMap.get(key) || { sortKey, label, total: 0, converted: 0 };
-        existing.total += 1;
-        bucketMap.set(key, existing);
+    if (statsPeriod === 'daily') {
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dayTotal = filteredLeads.filter(l => {
+          const cd = toDateObj(l.createdAt);
+          return cd && cd.getFullYear() === year && cd.getMonth() === month && cd.getDate() === day;
+        }).length;
+        const dayConverted = convertedLeads.filter(l => {
+          const cd = toDateObj(l.completedAt) || toDateObj(l.createdAt);
+          return cd && cd.getFullYear() === year && cd.getMonth() === month && cd.getDate() === day;
+        }).length;
+        chartData.push({
+          label: String(day),
+          tooltipLabel: `${monthShort} ${day}, ${year}`,
+          converted: dayConverted,
+          total: dayTotal
+        });
       }
-      if (l.status === 'Converted') {
-        const convDate = toDateObj(l.completedAt) || createdDate;
-        if (convDate) {
-          const { key, sortKey, label } = getBucket(convDate);
-          const existing = bucketMap.get(key) || { sortKey, label, total: 0, converted: 0 };
-          existing.converted += 1;
-          bucketMap.set(key, existing);
-        }
+    } else if (statsPeriod === 'weekly') {
+      const totalWeeks = Math.ceil(daysInMonth / 7);
+      for (let w = 1; w <= totalWeeks; w++) {
+        const startDay = (w - 1) * 7 + 1;
+        const endDay = Math.min(w * 7, daysInMonth);
+        const weekTotal = filteredLeads.filter(l => {
+          const cd = toDateObj(l.createdAt);
+          return cd && cd.getFullYear() === year && cd.getMonth() === month && cd.getDate() >= startDay && cd.getDate() <= endDay;
+        }).length;
+        const weekConverted = convertedLeads.filter(l => {
+          const cd = toDateObj(l.completedAt) || toDateObj(l.createdAt);
+          return cd && cd.getFullYear() === year && cd.getMonth() === month && cd.getDate() >= startDay && cd.getDate() <= endDay;
+        }).length;
+        chartData.push({
+          label: `Week ${w}`,
+          tooltipLabel: `Week ${w} (${monthShort} ${startDay}–${endDay})`,
+          converted: weekConverted,
+          total: weekTotal
+        });
       }
-    });
-
-    const chartData = Array.from(bucketMap.values())
-      .sort((a, b) => a.sortKey - b.sortKey)
-      .map((b) => {
-        const denom = Math.max(b.total, b.converted);
-        const rate = denom > 0 ? Math.round((b.converted / denom) * 100) : 0;
-        return {
-          label: b.label,
-          rate,
-          converted: b.converted,
-          total: b.total
-        };
-      });
+    } else {
+      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      for (let m = 0; m < 12; m++) {
+        const monthTotal = filteredLeads.filter(l => {
+          const cd = toDateObj(l.createdAt);
+          return cd && cd.getFullYear() === year && cd.getMonth() === m;
+        }).length;
+        const monthConverted = convertedLeads.filter(l => {
+          const cd = toDateObj(l.completedAt) || toDateObj(l.createdAt);
+          return cd && cd.getFullYear() === year && cd.getMonth() === m;
+        }).length;
+        chartData.push({
+          label: monthNames[m],
+          tooltipLabel: `${monthNames[m]} ${year}`,
+          converted: monthConverted,
+          total: monthTotal
+        });
+      }
+    }
 
     return {
       totalLeadsCount,
@@ -403,7 +398,7 @@ export default function FounderTelecallerPage() {
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height={280}>
-                    <BarChart data={conversionStats.chartData} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
+                    <LineChart data={conversionStats.chartData} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
                       <XAxis
                         dataKey="label"
@@ -418,13 +413,12 @@ export default function FounderTelecallerPage() {
                         tickLine={false}
                       />
                       <Tooltip
-                        cursor={{ fill: 'var(--secondary)', opacity: 0.4 }}
-                        content={({ active, payload, label }) => {
+                        content={({ active, payload }) => {
                           if (!active || !payload?.length) return null;
-                          const point = payload[0].payload as { label: string; rate: number; converted: number; total: number };
+                          const point = payload[0].payload as { label: string; tooltipLabel: string; converted: number; total: number };
                           return (
                             <div className="bg-popover text-popover-foreground border border-border rounded-lg px-3 py-2 shadow-md text-xs space-y-1">
-                              <div className="font-semibold text-foreground">{label}</div>
+                              <div className="font-semibold text-foreground">{point.tooltipLabel}</div>
                               <div className="text-emerald-600 dark:text-emerald-400 font-medium">
                                 Converted Leads: {point.converted}
                               </div>
@@ -435,21 +429,17 @@ export default function FounderTelecallerPage() {
                           );
                         }}
                       />
-                      <Bar
-                        dataKey="total"
-                        name="Total Leads"
-                        fill="#cbd5e1"
-                        radius={[6, 6, 0, 0]}
-                        maxBarSize={36}
-                      />
-                      <Bar
+                      <Line
+                        type="monotone"
                         dataKey="converted"
                         name="Converted Leads"
-                        fill="#10b981"
-                        radius={[6, 6, 0, 0]}
-                        maxBarSize={36}
+                        stroke="#10b981"
+                        strokeWidth={2.5}
+                        strokeDasharray="4 4"
+                        dot={{ r: 4, fill: '#10b981', strokeWidth: 2, stroke: '#ffffff' }}
+                        activeDot={{ r: 6, fill: '#10b981', strokeWidth: 2, stroke: '#ffffff' }}
                       />
-                    </BarChart>
+                    </LineChart>
                   </ResponsiveContainer>
                 )}
               </div>
@@ -536,7 +526,7 @@ export default function FounderTelecallerPage() {
                 <option value="active">Active (Hide Converted)</option>
                 <option value="all">Show All Leads</option>
                 <option value="Converted">Converted Only</option>
-                <option value="Interested">Interested Only</option>
+                <option value="Meeting Scheduled">Meeting Scheduled Only</option>
                 <option value="Follow-up">Follow-up Only</option>
               </select>
             </div>
@@ -559,7 +549,7 @@ export default function FounderTelecallerPage() {
                       <td className="px-6 py-4">
                         <span className={`px-2.5 py-1 rounded-full text-xs font-semibold
                           ${lead.status === 'Converted' ? 'bg-emerald-500 text-white dark:bg-emerald-600' : ''}
-                          ${lead.status === 'Interested' ? 'bg-blue-500 text-white dark:bg-blue-600' : ''}
+                          ${lead.status === 'Meeting Scheduled' || lead.status === 'Interested' ? 'bg-blue-500 text-white dark:bg-blue-600' : ''}
                           ${lead.status === 'Follow-up' ? 'bg-orange-500 text-white dark:bg-orange-600' : ''}
                         `}>
                           {lead.status}
