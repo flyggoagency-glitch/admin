@@ -32,7 +32,7 @@ export default function FounderTelecallerPage() {
   const [selectedStatus, setSelectedStatus] = useState<string>('active');
   const [showStatistics, setShowStatistics] = useState<boolean>(false);
   const [statsPeriod, setStatsPeriod] = useState<'daily' | 'monthly'>('daily');
-  const [registeredTelecallers, setRegisteredTelecallers] = useState<string[]>([]);
+  const [registeredTelecallers, setRegisteredTelecallers] = useState<{ email: string; name: string }[]>([]);
 
   useEffect(() => {
     setLoading(true);
@@ -41,11 +41,18 @@ export default function FounderTelecallerPage() {
       
       getDocs(collection(db, 'team_members'))
         .then((teamSnap) => {
-          const emails = teamSnap.docs
+          const list = teamSnap.docs
             .map((d) => d.data())
-            .filter((d) => (d.role || '').trim().toLowerCase() === 'telecaller' && d.email)
-            .map((d) => String(d.email).trim());
-          setRegisteredTelecallers(emails);
+            .filter((d) => {
+              const role = (d.role || '').trim().toLowerCase();
+              const status = (d.status || 'Active').trim().toLowerCase();
+              return role === 'telecaller' && d.email && status !== 'suspended' && status !== 'blocked' && status !== 'inactive';
+            })
+            .map((d) => ({
+              email: String(d.email).trim(),
+              name: String(d.name || d.displayName || d.email).trim()
+            }));
+          setRegisteredTelecallers(list);
         })
         .catch(() => {});
 
@@ -152,13 +159,15 @@ export default function FounderTelecallerPage() {
   };
 
   // Compute unique telecallers for the filter dropdown
-  const telecallers = Array.from(
-    new Set([...registeredTelecallers, ...leads.map(l => l.createdBy)].filter(Boolean))
-  );
+  const telecallers = registeredTelecallers;
+  const getTelecallerName = (email: string) => {
+    const match = telecallers.find(t => t.email.toLowerCase() === (email || '').trim().toLowerCase());
+    return match ? match.name : email;
+  };
 
   const filteredLeads = selectedTelecaller === 'all' 
     ? leads 
-    : leads.filter(l => l.createdBy === selectedTelecaller);
+    : leads.filter(l => (l.createdBy || '').trim().toLowerCase() === selectedTelecaller.toLowerCase());
 
   const pendingLeads = filteredLeads.filter(l => l.status === 'Pending Conversion');
 
@@ -273,7 +282,7 @@ export default function FounderTelecallerPage() {
           >
             <option value="all">All Telecallers</option>
             {telecallers.map(t => (
-              <option key={t} value={t}>{t}</option>
+              <option key={t.email} value={t.email}>{t.name}</option>
             ))}
           </select>
           <button
@@ -303,7 +312,7 @@ export default function FounderTelecallerPage() {
                   </h2>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     {statsPeriod === 'daily' ? 'Daily conversion rate over the last 14 days' : 'Monthly conversion rate over the last 12 months'}
-                    {selectedTelecaller !== 'all' ? ` • ${selectedTelecaller}` : ' • All Telecallers'}
+                    {selectedTelecaller !== 'all' ? ` • ${getTelecallerName(selectedTelecaller)}` : ' • All Telecallers'}
                   </p>
                 </div>
 
@@ -315,7 +324,7 @@ export default function FounderTelecallerPage() {
                   >
                     <option value="all">All Telecallers</option>
                     {telecallers.map(t => (
-                      <option key={t} value={t}>{t}</option>
+                      <option key={t.email} value={t.email}>{t.name}</option>
                     ))}
                   </select>
 
@@ -457,7 +466,7 @@ export default function FounderTelecallerPage() {
                           <div className="font-medium text-foreground">{lead.name}</div>
                           <div className="text-muted-foreground text-sm">{lead.phone}</div>
                         </td>
-                        <td className="px-6 py-4 text-foreground text-sm">{lead.createdBy}</td>
+                        <td className="px-6 py-4 text-foreground text-sm">{getTelecallerName(lead.createdBy)}</td>
                         <td className="px-6 py-4 text-muted-foreground text-sm max-w-[200px] truncate" title={lead.notes}>
                           {lead.notes || '-'}
                         </td>
