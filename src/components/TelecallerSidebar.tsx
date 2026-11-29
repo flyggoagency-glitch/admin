@@ -118,15 +118,16 @@ export function TelecallerSidebar() {
   };
 
   const handleSignOutClick = async () => {
-    const currentHour = new Date().getHours();
-    if (currentHour < 18) {
-      await showAlert({
-        title: "Shift Active",
-        message: "Can't sign out before shift ends (6:00 PM).",
-        type: "warning"
-      });
-      return;
-    }
+    // Temporarily disabled for testing: re-enable 6:00 PM shift guard after testing
+    // const currentHour = new Date().getHours();
+    // if (currentHour < 18) {
+    //   await showAlert({
+    //     title: "Shift Active",
+    //     message: "Can't sign out before shift ends (6:00 PM).",
+    //     type: "warning"
+    //   });
+    //   return;
+    // }
 
     await fetchDailyReport();
     setShowSignOutModal(true);
