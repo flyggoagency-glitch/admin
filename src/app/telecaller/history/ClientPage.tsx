@@ -19,7 +19,7 @@ interface Lead {
 
 export default function TelecallerHistoryPage() {
   const [searchQuery, setSearchQuery] = useState('');
-  const [dateFilterType, setDateFilterType] = useState('all');
+  const [dateFilterType, setDateFilterType] = useState('this_month');
   const [dateFilter, setDateFilter] = useState('');
   const [convertedLeads, setConvertedLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
