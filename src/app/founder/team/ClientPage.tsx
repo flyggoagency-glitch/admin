@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { db, auth, firebaseConfig } from '@/lib/firebase';
 import { collection, query, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
 import { initializeApp, deleteApp } from 'firebase/app';
-import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth';
 import { UserPlus, ShieldAlert, Ban, Trash2, CheckCircle2, AlertCircle, Eye, Pencil, Loader2, Users, Server, X, Search } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
@@ -221,7 +221,14 @@ export default function TeamManagementPage() {
     const secondaryAuth = getAuth(secondaryApp);
 
     try {
+      // Check if already in team_members first
+      const alreadyInTeam = members.some((m) => m.email.trim().toLowerCase() === cleanEmail);
+      if (alreadyInTeam) {
+        throw new Error('This email is already in Team Management.');
+      }
+
       let uid = '';
+      let readdedWithReset = false;
       try {
         // 1. Create the user in Firebase Auth using a secondary instance
         // This prevents the Founder from being logged out!
@@ -234,9 +241,9 @@ export default function TeamManagementPage() {
             const existingCred = await signInWithEmailAndPassword(secondaryAuth, cleanEmail, newPassword);
             uid = existingCred.user.uid;
           } catch {
-            throw new Error(
-              'This email is already registered in Firebase Authentication with a different password. Enter their existing password to re-add them, or delete the user in Firebase Console → Authentication → Users.'
-            );
+            // Different password in Firebase Auth: still re-add to team_members and send password reset email
+            await sendPasswordResetEmail(secondaryAuth, cleanEmail).catch(() => {});
+            readdedWithReset = true;
           }
         } else {
           throw authErr;
@@ -246,18 +253,12 @@ export default function TeamManagementPage() {
       // Ensure the secondary instance logs out (just to be safe)
       await signOut(secondaryAuth).catch(() => {});
 
-      // Check if already in team_members
-      const alreadyInTeam = members.some((m) => m.email.trim().toLowerCase() === cleanEmail);
-      if (alreadyInTeam) {
-        throw new Error('This email is already in Team Management.');
-      }
-
       // 2. Add them to our Firestore database
       await addDoc(collection(db, 'team_members'), {
         name: cleanName,
         email: cleanEmail,
         role: newRole,
-        uid: uid,
+        ...(uid ? { uid } : {}),
         status: 'Active'
       });
 
@@ -266,6 +267,14 @@ export default function TeamManagementPage() {
       setNewEmail('');
       setNewPassword('');
       fetchMembers();
+
+      if (readdedWithReset) {
+        await showAlert({
+          title: "Member Re-Added",
+          message: `${cleanEmail} already existed in Firebase Auth with a different password. They have been added back to Team Management and a password reset email has been sent.`,
+          type: "info"
+        });
+      }
     } catch (error: any) {
       console.error("Error creating user", error);
       setErrorMsg(error.message || "Failed to create user");
