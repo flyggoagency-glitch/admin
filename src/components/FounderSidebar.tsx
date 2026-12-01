@@ -180,7 +180,7 @@ export function FounderSidebar() {
                   <button
                     onClick={() => handleMenuClick(item, isExpanded)}
                     className={cn(
-                      "flex items-center justify-between w-full px-3 py-2.5 rounded-xl transition-all duration-200 group",
+                      "flex items-center justify-between w-full px-3 py-2.5 rounded-xl transition-all duration-200 hover:scale-[1.04] active:scale-[0.98] group",
                       isExpanded
                         ? "bg-secondary/50 text-foreground"
                         : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
@@ -188,7 +188,7 @@ export function FounderSidebar() {
                   >
                     <div className="flex items-center space-x-3">
                       <Icon className={cn(
-                        "w-5 h-5 transition-colors",
+                        "w-5 h-5 transition-all duration-200 group-hover:scale-110",
                         isExpanded ? "text-foreground" : "text-muted-foreground group-hover:text-foreground"
                       )} />
                       <span className="font-medium text-sm">
@@ -201,7 +201,7 @@ export function FounderSidebar() {
                   <Link
                     href={item.href!}
                     className={cn(
-                      "flex items-center justify-between px-3 py-2.5 rounded-xl transition-all duration-200 group",
+                      "flex items-center justify-between px-3 py-2.5 rounded-xl transition-all duration-200 hover:scale-[1.04] active:scale-[0.98] group",
                       isActive 
                         ? "bg-secondary text-secondary-foreground shadow-sm" 
                         : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground"
@@ -209,7 +209,7 @@ export function FounderSidebar() {
                   >
                     <div className="flex items-center space-x-3">
                       <Icon className={cn(
-                        "w-5 h-5 transition-colors",
+                        "w-5 h-5 transition-all duration-200 group-hover:scale-110",
                         isActive ? "text-foreground" : "text-muted-foreground group-hover:text-foreground"
                       )} />
                       <span className="font-medium text-sm">
@@ -234,7 +234,7 @@ export function FounderSidebar() {
                           key={subItem.name}
                           href={subItem.href}
                           className={cn(
-                            "block px-3 py-2 rounded-lg text-sm transition-colors",
+                            "block px-3 py-2 rounded-lg text-sm transition-all duration-200 hover:scale-[1.04] active:scale-[0.98]",
                             isSubActive
                               ? "bg-secondary text-foreground font-medium shadow-sm"
                               : "text-muted-foreground hover:bg-secondary/30 hover:text-foreground"
@@ -254,7 +254,7 @@ export function FounderSidebar() {
         <div className="p-4 border-t border-border space-y-2">
           <button 
             onClick={handleSignOut}
-            className="flex items-center space-x-3 px-3 py-2.5 w-full rounded-xl text-muted-foreground hover:bg-secondary/50 hover:text-foreground transition-all"
+            className="flex items-center space-x-3 px-3 py-2.5 w-full rounded-xl text-muted-foreground hover:bg-secondary/50 hover:text-foreground transition-all duration-200 hover:scale-[1.04] active:scale-[0.98]"
           >
             <LogOut className="w-5 h-5" />
             <span className="font-medium text-sm">Sign Out</span>
