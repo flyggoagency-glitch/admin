@@ -63,14 +63,19 @@ export function FounderSidebar() {
   const initialLoad = useRef(true);
 
   useEffect(() => {
+    let unsubscribeSnapshot: (() => void) | undefined;
     const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
+      if (unsubscribeSnapshot) {
+        unsubscribeSnapshot();
+        unsubscribeSnapshot = undefined;
+      }
       if (currentUser) {
         const q = query(
           collection(db, 'team_messages'),
           where('read', '==', false)
         );
         
-        const unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
+        unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
           let count = 0;
           let hasNew = false;
           
@@ -99,15 +104,15 @@ export function FounderSidebar() {
             const audio = new Audio(tone);
             audio.play().catch(() => { /* Autoplay blocked, safely ignore */ });
           }
-        });
+        }, (err) => { console.warn('FounderSidebar snapshot error:', err); });
         
-        return () => unsubscribeSnapshot();
+        // cleanup handled by outer unsubscribeSnapshot
       } else {
         setUnreadCount(0);
       }
     });
     
-    return () => unsubscribeAuth();
+    return () => { unsubscribeAuth(); if (unsubscribeSnapshot) unsubscribeSnapshot(); };
   }, []);
 
   const handleSignOut = async () => {

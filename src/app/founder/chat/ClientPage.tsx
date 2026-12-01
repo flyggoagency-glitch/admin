@@ -106,6 +106,8 @@ export default function TeamChatPage() {
         }
       });
       setUnreadCounts(counts);
+    }, (err) => {
+      console.warn('Founder chat unread snapshot error:', err);
     });
     return () => unsubscribe();
   }, [user]);
@@ -170,6 +172,9 @@ export default function TeamChatPage() {
       });
       
       setMessages(msgs);
+      setLoading(false);
+    }, (err) => {
+      console.warn('Founder chat messages snapshot error:', err);
       setLoading(false);
     });
     return () => unsubscribe();

@@ -38,6 +38,8 @@ export function GlobalProjectListener() {
           }, 5000);
         }
       });
+    }, (err) => {
+      console.warn('GlobalProjectListener snapshot error:', err);
     });
 
     return () => unsubscribe();

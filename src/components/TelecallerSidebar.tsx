@@ -233,7 +233,7 @@ export function TelecallerSidebar() {
                 key={item.name}
                 href={item.href}
                 className={cn(
-                  "flex items-center justify-between px-4 py-3 rounded-xl transition-all group",
+                  "flex items-center justify-between px-4 py-3 rounded-xl transition-all duration-200 hover:scale-[1.04] active:scale-[0.98] group",
                   isActive 
                     ? "bg-foreground/5 text-foreground font-semibold" 
                     : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground hover:translate-x-1"
@@ -241,7 +241,7 @@ export function TelecallerSidebar() {
               >
                 <div className="flex items-center">
                   <Icon className={cn(
-                    "w-5 h-5 mr-3 transition-colors",
+                    "w-5 h-5 mr-3 transition-all duration-200 group-hover:scale-110",
                     isActive ? "text-foreground" : "text-muted-foreground group-hover:text-foreground"
                   )} />
                   {item.name}
@@ -264,7 +264,7 @@ export function TelecallerSidebar() {
           
           <button 
             onClick={handleSignOutClick}
-            className="flex items-center justify-center space-x-2 px-4 py-2 w-full rounded-xl bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
+            className="flex items-center justify-center space-x-2 px-4 py-2 w-full rounded-xl bg-red-50 text-red-600 hover:bg-red-100 transition-all duration-200 hover:scale-[1.04] active:scale-[0.98]"
           >
             <LogOut className="w-4 h-4" />
             <span className="font-medium text-sm">Sign Out</span>
