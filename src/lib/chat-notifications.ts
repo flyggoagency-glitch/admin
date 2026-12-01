@@ -2,6 +2,17 @@ import { collection, query, where, getDocs, onSnapshot } from 'firebase/firestor
 import { User } from 'firebase/auth';
 import { db } from '@/lib/firebase';
 
+export const NOTIFICATION_TONES = [
+  { value: '/tones/tone1.wav', label: 'Tone 1 (Standard Pop)' },
+  { value: '/tones/tone2.wav', label: 'Tone 2 (Double Chime)' },
+  { value: '/tones/tone3.wav', label: 'Tone 3 (Soft Pluck)' },
+  { value: '/tones/tone4.wav', label: 'Tone 4 (Crystal Bell)' },
+  { value: '/tones/tone5.wav', label: 'Tone 5 (Ascending Arp)' },
+  { value: '/tones/tone6.wav', label: 'Tone 6 (Warm Marimba)' },
+  { value: '/tones/tone7.wav', label: 'Tone 7 (Digital Ping)' },
+  { value: '/tones/tone8.wav', label: 'Tone 8 (Gentle Triad)' }
+] as const;
+
 export function getStartOfTodayMs(): number {
   const d = new Date();
   d.setHours(0, 0, 0, 0);

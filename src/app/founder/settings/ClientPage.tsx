@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { auth, db } from '@/lib/firebase';
+import { NOTIFICATION_TONES } from '@/lib/chat-notifications';
 import { doc, getDoc, setDoc, query, collection, getDocs, deleteDoc, collectionGroup } from 'firebase/firestore';
 import { onAuthStateChanged, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
 import { User, Shield, Mail, Phone, Calendar, Save, Loader2, Camera, Bell, AlertTriangle } from 'lucide-react';
@@ -358,9 +359,9 @@ export default function SettingsPage() {
                   }}
                   className="w-full bg-background border border-border rounded-lg px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-ring transition-all"
                 >
-                  <option value="/tones/tone1.wav">Tone 1 (Standard Pop)</option>
-                  <option value="/tones/tone2.wav">Tone 2 (Double Chime)</option>
-                  <option value="/tones/tone3.wav">Tone 3 (Soft Pluck)</option>
+                  {NOTIFICATION_TONES.map((t) => (
+                    <option key={t.value} value={t.value}>{t.label}</option>
+                  ))}
                 </select>
                 <p className="text-xs text-muted-foreground mt-1.5">Select a sound for incoming chat messages.</p>
               </div>
