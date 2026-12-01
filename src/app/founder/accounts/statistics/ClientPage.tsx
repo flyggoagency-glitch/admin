@@ -11,10 +11,22 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 export default function StatisticsPage() {
     const [ledgerEntries, setLedgerEntries] = useState<any[]>([]);
     const [openingBalance, setOpeningBalance] = useState(0);
+    const [totalPending, setTotalPending] = useState(0);
     const [loading, setLoading] = useState(true);
 
     const fetchData = async (user: any) => {
         try {
+            // Pending Projects
+            const projectsSnap = await getDocs(collection(db, 'projects'));
+            let pendingSum = 0;
+            projectsSnap.forEach(docSnap => {
+                const data = docSnap.data();
+                const total = Number(data.totalAmount) || 0;
+                const advance = Number(data.advanceAmount) || 0;
+                pendingSum += Math.max(0, total - advance);
+            });
+            setTotalPending(pendingSum);
+
             // User Settings (Opening Balance)
             const userSnap = await getDoc(doc(db, 'users', user.uid));
             if (userSnap.exists() && typeof userSnap.data().bankOpeningBalance === 'number') {
@@ -137,6 +149,25 @@ export default function StatisticsPage() {
 
         const monthlyChartData = Object.values(monthlyNetMap).sort((a, b) => a.rawMonth.localeCompare(b.rawMonth));
 
+        const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const currentDisplayMonth = now.toLocaleString('en-US', { month: 'short', year: '2-digit' });
+        const expectedMap: Record<string, { rawMonth: string, displayMonth: string, expectedNetBalance: number }> = {};
+        Object.values(monthlyNetMap).forEach(m => {
+            expectedMap[m.rawMonth] = {
+                rawMonth: m.rawMonth,
+                displayMonth: m.displayMonth,
+                expectedNetBalance: m.netBalance + (m.rawMonth === currentMonthKey ? totalPending : 0)
+            };
+        });
+        if (!expectedMap[currentMonthKey]) {
+            expectedMap[currentMonthKey] = {
+                rawMonth: currentMonthKey,
+                displayMonth: currentDisplayMonth,
+                expectedNetBalance: totalPending
+            };
+        }
+        const monthlyExpectedChartData = Object.values(expectedMap).sort((a, b) => a.rawMonth.localeCompare(b.rawMonth));
+
         const bankImprovement = currentBankBalance - prevMonthEndBankBalance;
         const bankImprovementPercent = prevMonthEndBankBalance === 0 ? 0 : (bankImprovement / Math.abs(prevMonthEndBankBalance)) * 100;
         
@@ -146,6 +177,8 @@ export default function StatisticsPage() {
         return {
             chartData,
             monthlyChartData,
+            monthlyExpectedChartData,
+            totalPending,
             currentBankBalance,
             prevMonthEndBankBalance,
             bankImprovement,
@@ -157,7 +190,7 @@ export default function StatisticsPage() {
             currentMonthName: now.toLocaleString('default', { month: 'long' }),
             prevMonthName: new Date(now.getFullYear(), now.getMonth() - 1, 1).toLocaleString('default', { month: 'long' })
         };
-    }, [ledgerEntries, openingBalance]);
+    }, [ledgerEntries, openingBalance, totalPending]);
 
     if (loading) {
         return (
@@ -340,6 +373,56 @@ export default function StatisticsPage() {
                                 strokeWidth={3}
                                 activeDot={{ r: 6 }} 
                                 dot={{ r: 4, fill: '#6366f1', strokeWidth: 2, stroke: '#fff' }} 
+                            />
+                        </LineChart>
+                    </ResponsiveContainer>
+                </div>
+            </motion.div>
+
+            {/* Expected Monthly Net Difference (With Pending) Chart */}
+            <motion.div 
+                initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }}
+                className="bg-card border border-border rounded-2xl p-6 shadow-sm mt-6"
+            >
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+                    <div className="flex items-center gap-2">
+                        <BarChart2 className="w-5 h-5 text-emerald-500" />
+                        <h2 className="text-lg font-bold">Monthly Net Difference (With Pending)</h2>
+                    </div>
+                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                        Includes Pending: ₹ {stats.totalPending.toLocaleString('en-IN')}
+                    </span>
+                </div>
+                <div className="h-80 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={stats.monthlyExpectedChartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
+                            <XAxis 
+                                dataKey="displayMonth" 
+                                axisLine={false} 
+                                tickLine={false} 
+                                tick={{ fontSize: 12, fill: '#6b7280' }} 
+                                dy={10} 
+                            />
+                            <YAxis 
+                                tickFormatter={(val) => `₹${(val/1000).toFixed(0)}k`} 
+                                axisLine={false} 
+                                tickLine={false} 
+                                tick={{ fontSize: 12, fill: '#6b7280' }} 
+                                width={60}
+                            />
+                            <Tooltip 
+                                formatter={(value: any) => [`₹ ${Number(value).toLocaleString('en-IN')}`, 'Expected Net (With Pending)']}
+                                contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                                cursor={{ stroke: '#e5e7eb', strokeWidth: 1, strokeDasharray: '4 4' }}
+                            />
+                            <Line 
+                                type="monotone" 
+                                dataKey="expectedNetBalance" 
+                                stroke="#10b981" 
+                                strokeWidth={3}
+                                activeDot={{ r: 6 }} 
+                                dot={{ r: 4, fill: '#10b981', strokeWidth: 2, stroke: '#fff' }} 
                             />
                         </LineChart>
                     </ResponsiveContainer>
