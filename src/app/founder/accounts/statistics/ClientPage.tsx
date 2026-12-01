@@ -74,7 +74,7 @@ export default function StatisticsPage() {
         const chartData: any[] = [];
         chartData.push({ date: 'Start', balance: openingBalance });
 
-        const monthlyNetMap: Record<string, { rawMonth: string, displayMonth: string, netBalance: number }> = {};
+        const monthlyNetMap: Record<string, { rawMonth: string, displayMonth: string, netBalance: number, closingBankBalance: number }> = {};
 
         ledgerEntries.forEach(data => {
             let isCredit = false;
@@ -109,7 +109,7 @@ export default function StatisticsPage() {
             const displayMonth = d.toLocaleString('en-US', { month: 'short', year: '2-digit' });
 
             if (!monthlyNetMap[monthKey]) {
-                monthlyNetMap[monthKey] = { rawMonth: monthKey, displayMonth, netBalance: 0 };
+                monthlyNetMap[monthKey] = { rawMonth: monthKey, displayMonth, netBalance: 0, closingBankBalance: currentBankBalance };
             }
 
             // Running Bank Balance
@@ -121,6 +121,7 @@ export default function StatisticsPage() {
                 currentBankBalance -= amount;
                 if (timestamp < currentMonthStart) prevMonthEndBankBalance -= amount;
             }
+            monthlyNetMap[monthKey].closingBankBalance = currentBankBalance;
 
             // Monthly Net Balances (exclude bank adjustments for accurate net performance)
             if (!isBankAdj) {
@@ -151,19 +152,21 @@ export default function StatisticsPage() {
 
         const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
         const currentDisplayMonth = now.toLocaleString('en-US', { month: 'short', year: '2-digit' });
-        const expectedMap: Record<string, { rawMonth: string, displayMonth: string, expectedNetBalance: number }> = {};
+        const expectedMap: Record<string, { rawMonth: string, displayMonth: string, expectedBankBalance: number }> = {};
         Object.values(monthlyNetMap).forEach(m => {
             expectedMap[m.rawMonth] = {
                 rawMonth: m.rawMonth,
                 displayMonth: m.displayMonth,
-                expectedNetBalance: m.netBalance + (m.rawMonth === currentMonthKey ? totalPending : 0)
+                expectedBankBalance: m.rawMonth === currentMonthKey
+                    ? currentBankBalance + totalPending
+                    : m.closingBankBalance
             };
         });
         if (!expectedMap[currentMonthKey]) {
             expectedMap[currentMonthKey] = {
                 rawMonth: currentMonthKey,
                 displayMonth: currentDisplayMonth,
-                expectedNetBalance: totalPending
+                expectedBankBalance: currentBankBalance + totalPending
             };
         }
         const monthlyExpectedChartData = Object.values(expectedMap).sort((a, b) => a.rawMonth.localeCompare(b.rawMonth));
@@ -379,18 +382,18 @@ export default function StatisticsPage() {
                 </div>
             </motion.div>
 
-            {/* Expected Monthly Net Difference (With Pending) Chart */}
+            {/* Expected Bank Balance (With Pending) Chart */}
             <motion.div 
                 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }}
                 className="bg-card border border-border rounded-2xl p-6 shadow-sm mt-6"
             >
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
                     <div className="flex items-center gap-2">
-                        <BarChart2 className="w-5 h-5 text-emerald-500" />
-                        <h2 className="text-lg font-bold">Monthly Net Difference (With Pending)</h2>
+                        <Landmark className="w-5 h-5 text-emerald-500" />
+                        <h2 className="text-lg font-bold">Expected Bank Balance (With Pending)</h2>
                     </div>
                     <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                        Includes Pending: ₹ {stats.totalPending.toLocaleString('en-IN')}
+                        Current: ₹ {stats.currentBankBalance.toLocaleString('en-IN')} + Pending: ₹ {stats.totalPending.toLocaleString('en-IN')} = ₹ {(stats.currentBankBalance + stats.totalPending).toLocaleString('en-IN')}
                     </span>
                 </div>
                 <div className="h-80 w-full">
@@ -412,13 +415,13 @@ export default function StatisticsPage() {
                                 width={60}
                             />
                             <Tooltip 
-                                formatter={(value: any) => [`₹ ${Number(value).toLocaleString('en-IN')}`, 'Expected Net (With Pending)']}
+                                formatter={(value: any) => [`₹ ${Number(value).toLocaleString('en-IN')}`, 'Expected Bank Balance']}
                                 contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
                                 cursor={{ stroke: '#e5e7eb', strokeWidth: 1, strokeDasharray: '4 4' }}
                             />
                             <Line 
                                 type="monotone" 
-                                dataKey="expectedNetBalance" 
+                                dataKey="expectedBankBalance" 
                                 stroke="#10b981" 
                                 strokeWidth={3}
                                 activeDot={{ r: 6 }} 
