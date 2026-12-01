@@ -320,12 +320,18 @@ service cloud.firestore {
     }
 
     function isValidUserTask(data) {
-      return hasRequiredFields(['title', 'createdAt']) &&
-             hasOnlyAllowedFields(['title', 'completed', 'createdAt', 'updatedAt']) &&
-             data.title is string && data.title.size() >= 1 && data.title.size() <= 500 &&
+      return data.keys().size() <= 50 &&
+             (!('title' in data) || (data.title is string && data.title.size() >= 1 && data.title.size() <= 500)) &&
              isValidOptionalBool('completed') &&
-             isValidTimestampOrNumber(data.createdAt) &&
-             isValidOptionalTimestampOrNumber('updatedAt');
+             isValidOptionalBool('isCompleted') &&
+             isValidOptionalString('description', 0, 5000) &&
+             isValidOptionalString('priority', 0, 50) &&
+             isValidOptionalString('status', 0, 50) &&
+             isValidOptionalString('category', 0, 100) &&
+             isValidOptionalString('uid', 0, 128) &&
+             (!('dueDate' in data) || data.dueDate is timestamp || data.dueDate is number || (data.dueDate is string && data.dueDate.size() <= 100)) &&
+             (!('createdAt' in data) || data.createdAt is timestamp || data.createdAt is number || (data.createdAt is string && data.createdAt.size() <= 100)) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp || data.updatedAt is number || (data.updatedAt is string && data.updatedAt.size() <= 100));
     }
 
     function isValidLedgerEntry(data) {
@@ -448,6 +454,15 @@ service cloud.firestore {
              isValidOptionalTimestampOrNumber('updatedAt');
     }
 
+    function isValidFounderProject(data) {
+      return data.keys().size() <= 60 &&
+             isValidOptionalString('name', 1, 200) &&
+             isValidOptionalString('assignee', 0, 150) &&
+             isValidOptionalString('status', 0, 100) &&
+             isValidOptionalNonNegNumber('totalAmount') &&
+             isValidOptionalNonNegNumber('advanceAmount');
+    }
+
     function isValidHoliday(data) {
       return hasRequiredFields(['isHoliday', 'date']) &&
              hasOnlyAllowedFields(['isHoliday', 'date']) &&
@@ -492,12 +507,12 @@ service cloud.firestore {
       }
 
       match /tasks/{taskId} {
-        allow read: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidUserTask(request.resource.data);
-        allow update: if isOwner(userId) &&
+        allow read: if isOwner(userId) || isFounder();
+        allow create: if (isOwner(userId) || isFounder()) && isValidUserTask(request.resource.data);
+        allow update: if (isOwner(userId) || isFounder()) &&
                          isValidUserTask(request.resource.data) &&
-                         areImmutableFieldsUnchanged(['createdAt']);
-        allow delete: if isOwner(userId);
+                         (!('createdAt' in resource.data) || areImmutableFieldsUnchanged(['createdAt']));
+        allow delete: if isOwner(userId) || isFounder();
       }
 
       match /accounts_ledger/{entryId} {
@@ -576,23 +591,39 @@ service cloud.firestore {
                         resource.data.createdBy == request.auth.token.email);
     }
 
+    match /tasks/{taskId} {
+      allow read: if isFounder() ||
+                     (isAuthenticated() && resource.data.uid == request.auth.uid);
+      allow create: if isValidUserTask(request.resource.data) &&
+                       (isFounder() ||
+                        (isAuthenticated() && request.resource.data.uid == request.auth.uid));
+      allow update: if isValidUserTask(request.resource.data) &&
+                       (!('createdAt' in resource.data) || areImmutableFieldsUnchanged(['createdAt'])) &&
+                       (isFounder() ||
+                        (isAuthenticated() &&
+                         resource.data.uid == request.auth.uid &&
+                         request.resource.data.uid == request.auth.uid));
+      allow delete: if isFounder() ||
+                       (isAuthenticated() && resource.data.uid == request.auth.uid);
+    }
+
     match /projects/{projectId} {
       allow read: if isFounder() ||
                      (isAuthenticated() &&
                       request.auth.token.email != null &&
                       resource.data.assignee == request.auth.token.email);
-      allow create: if isFounder() && isValidProject(request.resource.data);
-      allow update: if isValidProject(request.resource.data) &&
-                       areImmutableFieldsUnchanged(['createdAt']) &&
-                       (isFounder() ||
-                        (isAuthenticated() &&
-                         request.auth.token.email != null &&
-                         resource.data.assignee == request.auth.token.email &&
-                         areImmutableFieldsUnchanged([
-                           'assignee', 'name', 'clientContact', 'clientEmail', 'clientPassword',
-                           'projectDetails', 'domainOption', 'clientSource', 'sourceTelecaller',
-                           'sourceTelecallerName', 'totalAmount', 'advanceAmount', 'paymentStatus'
-                         ])));
+      allow create: if isFounder() && isValidFounderProject(request.resource.data);
+      allow update: if (isFounder() && isValidFounderProject(request.resource.data)) ||
+                       (isAuthenticated() &&
+                        request.auth.token.email != null &&
+                        resource.data.assignee == request.auth.token.email &&
+                        isValidProject(request.resource.data) &&
+                        areImmutableFieldsUnchanged([
+                          'createdAt', 'assignee', 'name', 'clientContact', 'clientEmail',
+                          'clientPassword', 'projectDetails', 'domainOption', 'clientSource',
+                          'sourceTelecaller', 'sourceTelecallerName', 'totalAmount',
+                          'advanceAmount', 'paymentStatus'
+                        ]));
       allow delete: if isFounder();
     }
 
