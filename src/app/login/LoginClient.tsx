@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Mail, Lock, ChevronRight, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { db, auth } from '@/lib/firebase';
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { collection, query, where, getDocs, doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { cn } from '@/lib/utils';
 
 export default function LoginPage() {
@@ -32,9 +32,14 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
+      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
       
       const normalizedEmail = email.trim().toLowerCase();
+
+      setDoc(doc(db, 'users', cred.user.uid), {
+        email: normalizedEmail,
+        updatedAt: serverTimestamp()
+      }, { merge: true }).catch(() => {});
 
       // Routing logic
       if (normalizedEmail === 'founder@flyggo.in' || normalizedEmail === 'founder@flyggo.com') {

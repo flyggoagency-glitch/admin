@@ -5,7 +5,7 @@ import { db, auth, firebaseConfig } from '@/lib/firebase';
 import { collection, query, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
-import { UserPlus, ShieldAlert, Ban, Trash2, CheckCircle2, AlertCircle, Eye, Pencil, Loader2, Users } from 'lucide-react';
+import { UserPlus, ShieldAlert, Ban, Trash2, CheckCircle2, AlertCircle, Eye, Pencil, Loader2, Users, Server, X, Search } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import { useModal } from '@/components/CustomModalProvider';
@@ -27,11 +27,25 @@ interface TeamGroup {
   memberEmails: string[];
 }
 
+interface ServerAccount {
+  uid: string;
+  email: string;
+  name?: string;
+  role?: string;
+  updatedAtMs: number;
+}
+
 export default function TeamManagementPage() {
   const { showAlert, showConfirm } = useModal();
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [teams, setTeams] = useState<TeamGroup[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Server Accounts Modal state
+  const [showServerAccountsModal, setShowServerAccountsModal] = useState(false);
+  const [serverAccounts, setServerAccounts] = useState<ServerAccount[]>([]);
+  const [loadingServerAccounts, setLoadingServerAccounts] = useState(false);
+  const [serverAccountSearch, setServerAccountSearch] = useState('');
 
   // Team Modal state
   const [showTeamModal, setShowTeamModal] = useState(false);
@@ -114,6 +128,48 @@ export default function TeamManagementPage() {
       console.error("Error fetching team members", error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const openServerAccountsModal = async () => {
+    setShowServerAccountsModal(true);
+    setLoadingServerAccounts(true);
+    try {
+      const usersSnap = await getDocs(collection(db, 'users'));
+      const list: ServerAccount[] = [];
+      usersSnap.forEach((uDoc) => {
+        const data = uDoc.data();
+        const email = String(data.email || '').trim();
+        if (!email) return;
+        let updatedAtMs = 0;
+        if (data.updatedAt?.toDate) {
+          updatedAtMs = data.updatedAt.toDate().getTime();
+        } else if (typeof data.updatedAt === 'number') {
+          updatedAtMs = data.updatedAt;
+        } else if (data.createdAt?.toDate) {
+          updatedAtMs = data.createdAt.toDate().getTime();
+        } else if (typeof data.createdAt === 'number') {
+          updatedAtMs = data.createdAt;
+        }
+        list.push({
+          uid: uDoc.id,
+          email,
+          name: data.name ? String(data.name) : undefined,
+          role: data.role ? String(data.role) : undefined,
+          updatedAtMs
+        });
+      });
+      list.sort((a, b) => b.updatedAtMs - a.updatedAtMs || a.email.localeCompare(b.email));
+      setServerAccounts(list);
+    } catch (error) {
+      console.error("Error fetching server accounts:", error);
+      await showAlert({
+        title: "Fetch Failed",
+        message: "Could not load Firebase authenticated accounts.",
+        type: "error"
+      });
+    } finally {
+      setLoadingServerAccounts(false);
     }
   };
 
@@ -306,6 +362,13 @@ export default function TeamManagementPage() {
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={openServerAccountsModal}
+            className="bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border px-4 py-2 rounded-lg text-sm font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
+          >
+            <Server className="w-4 h-4" /> Server Accounts
+          </button>
           <button
             type="button"
             onClick={openCreateTeamModal}
@@ -690,6 +753,128 @@ export default function TeamManagementPage() {
           </div>
         )}
       </div>
+
+      {/* Server Accounts Modal */}
+      <AnimatePresence>
+        {showServerAccountsModal && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
+            onClick={() => setShowServerAccountsModal(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-card border border-border p-6 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-4 mb-4">
+                <div>
+                  <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+                    <Server className="w-5 h-5" /> Server Accounts
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    All email accounts logged in with Firebase Authentication ({serverAccounts.length} total).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowServerAccountsModal(false)}
+                  className="p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="relative mb-4">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="text"
+                  value={serverAccountSearch}
+                  onChange={(e) => setServerAccountSearch(e.target.value)}
+                  placeholder="Search by email, name, or role..."
+                  className="w-full bg-secondary/40 border border-border rounded-lg pl-9 pr-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                />
+              </div>
+
+              <div className="flex-1 overflow-y-auto border border-border rounded-xl divide-y divide-border">
+                {loadingServerAccounts ? (
+                  <div className="py-12 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="w-4 h-4 animate-spin" /> Loading accounts...
+                  </div>
+                ) : (
+                  (() => {
+                    const q = serverAccountSearch.trim().toLowerCase();
+                    const filtered = serverAccounts.filter((acc) => {
+                      if (!q) return true;
+                      return (
+                        acc.email.toLowerCase().includes(q) ||
+                        (acc.name || '').toLowerCase().includes(q) ||
+                        (acc.role || '').toLowerCase().includes(q)
+                      );
+                    });
+
+                    if (filtered.length === 0) {
+                      return (
+                        <div className="py-10 text-center text-sm text-muted-foreground">
+                          No Firebase authenticated accounts found.
+                        </div>
+                      );
+                    }
+
+                    return filtered.map((acc) => {
+                      const normEmail = acc.email.trim().toLowerCase();
+                      const isFounderAcc =
+                        normEmail === 'founder@flyggo.in' ||
+                        normEmail === 'founder@flyggo.com' ||
+                        (acc.role || '').toLowerCase() === 'founder';
+                      const inTeam = members.some((m) => m.email.trim().toLowerCase() === normEmail);
+                      const lastSeen = acc.updatedAtMs
+                        ? new Date(acc.updatedAtMs).toLocaleString([], {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })
+                        : 'Recorded';
+
+                      return (
+                        <div key={acc.uid} className="p-3.5 flex items-center justify-between gap-3 hover:bg-secondary/20 transition-colors">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-semibold text-foreground truncate">{acc.email}</span>
+                              {isFounderAcc ? (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                                  Founder
+                                </span>
+                              ) : inTeam ? (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                                  In Team
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                                  Auth Only
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                              {acc.name && <span>{acc.name}</span>}
+                              {acc.role && <span>Role: {acc.role}</span>}
+                              <span className="font-mono text-[11px] opacity-75">UID: {acc.uid}</span>
+                              <span>Last Login: {lastSeen}</span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    });
+                  })()
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
