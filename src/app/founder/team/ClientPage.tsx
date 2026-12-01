@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { db, auth, firebaseConfig } from '@/lib/firebase';
-import { collection, query, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth';
 import { UserPlus, ShieldAlert, Ban, Trash2, CheckCircle2, AlertCircle, Eye, Pencil, Loader2, Users, Server, X, Search } from 'lucide-react';
@@ -184,16 +184,61 @@ export default function TeamManagementPage() {
     }
 
     const confirmed = await showConfirm({
-      title: "Delete Server Account",
-      message: `Remove ${acc.email} (UID: ${acc.uid}) from Server Accounts?`,
-      confirmText: "Delete",
+      title: "Delete Server Account & All Data",
+      message: `Permanently delete ${acc.email} (UID: ${acc.uid}) and all their details (profile, team membership, attendance, tasks, and messages)?`,
+      confirmText: "Delete Everything",
       type: "danger"
     });
     if (!confirmed) return;
 
     try {
+      const normEmail = acc.email.trim().toLowerCase();
+
+      // 1. Delete subcollections under users/{uid}
+      const subcollections = ['attendance', 'tasks', 'accounts_ledger'];
+      for (const sub of subcollections) {
+        const subSnap = await getDocs(collection(db, 'users', acc.uid, sub)).catch(() => null);
+        if (subSnap && !subSnap.empty) {
+          await Promise.all(subSnap.docs.map((d) => deleteDoc(d.ref).catch(() => {})));
+        }
+      }
+
+      // 2. Delete users/{uid} document
       await deleteDoc(doc(db, 'users', acc.uid));
+
+      // 3. Delete matching team_members records
+      const tmSnap = await getDocs(collection(db, 'team_members')).catch(() => null);
+      if (tmSnap) {
+        const matchingTm = tmSnap.docs.filter((d) => {
+          const data = d.data();
+          const em = String(data.email || '').trim().toLowerCase();
+          return em === normEmail || data.uid === acc.uid;
+        });
+        await Promise.all(matchingTm.map((d) => deleteDoc(d.ref).catch(() => {})));
+      }
+
+      // 4. Remove from any teams' memberEmails
+      const teamsSnap = await getDocs(collection(db, 'teams')).catch(() => null);
+      if (teamsSnap) {
+        await Promise.all(
+          teamsSnap.docs.map(async (tDoc) => {
+            const list = Array.isArray(tDoc.data().memberEmails) ? tDoc.data().memberEmails : [];
+            const filtered = list.filter((e: unknown) => String(e || '').trim().toLowerCase() !== normEmail);
+            if (filtered.length !== list.length) {
+              await updateDoc(tDoc.ref, { memberEmails: filtered }).catch(() => {});
+            }
+          })
+        );
+      }
+
+      // 5. Delete their chat messages in team_messages
+      const msgSnap = await getDocs(query(collection(db, 'team_messages'), where('uid', '==', acc.uid))).catch(() => null);
+      if (msgSnap && !msgSnap.empty) {
+        await Promise.all(msgSnap.docs.map((d) => deleteDoc(d.ref).catch(() => {})));
+      }
+
       setServerAccounts((prev) => prev.filter((item) => item.uid !== acc.uid));
+      await fetchMembers();
     } catch (error) {
       console.error("Error deleting server account:", error);
       await showAlert({
