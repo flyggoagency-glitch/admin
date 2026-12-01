@@ -173,6 +173,37 @@ export default function TeamManagementPage() {
     }
   };
 
+  const handleDeleteServerAccount = async (acc: ServerAccount) => {
+    if (auth.currentUser?.uid === acc.uid) {
+      await showAlert({
+        title: "Cannot Delete Current Account",
+        message: "You cannot delete your currently signed-in Founder account.",
+        type: "warning"
+      });
+      return;
+    }
+
+    const confirmed = await showConfirm({
+      title: "Delete Server Account",
+      message: `Remove ${acc.email} (UID: ${acc.uid}) from Server Accounts?`,
+      confirmText: "Delete",
+      type: "danger"
+    });
+    if (!confirmed) return;
+
+    try {
+      await deleteDoc(doc(db, 'users', acc.uid));
+      setServerAccounts((prev) => prev.filter((item) => item.uid !== acc.uid));
+    } catch (error) {
+      console.error("Error deleting server account:", error);
+      await showAlert({
+        title: "Delete Failed",
+        message: "Failed to remove server account record.",
+        type: "error"
+      });
+    }
+  };
+
   useEffect(() => {
     fetchMembers();
   }, []);
@@ -865,6 +896,16 @@ export default function TeamManagementPage() {
                               <span>Last Login: {lastSeen}</span>
                             </div>
                           </div>
+                          {auth.currentUser?.uid !== acc.uid && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteServerAccount(acc)}
+                              className="p-2 text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-colors shrink-0 cursor-pointer"
+                              title="Delete Server Account"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       );
                     });
