@@ -3,8 +3,8 @@
 import { useState, useEffect } from 'react';
 import { db, auth, firebaseConfig } from '@/lib/firebase';
 import { collection, query, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
-import { initializeApp, getApps } from 'firebase/app';
-import { getAuth, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { UserPlus, ShieldAlert, Ban, Trash2, CheckCircle2, AlertCircle, Eye, Pencil, Loader2, Users, Server, X, Search } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
@@ -214,23 +214,48 @@ export default function TeamManagementPage() {
     setCreating(true);
     setErrorMsg('');
 
+    const cleanEmail = newEmail.trim().toLowerCase();
+    const cleanName = newName.trim();
+    const secondaryAppName = `SecondaryApp_${Date.now()}`;
+    const secondaryApp = initializeApp(firebaseConfig, secondaryAppName);
+    const secondaryAuth = getAuth(secondaryApp);
+
     try {
-      // 1. Create the user in Firebase Auth using a secondary instance
-      // This prevents the Founder from being logged out!
-      const secondaryAppName = `SecondaryApp_${Date.now()}`;
-      const secondaryApp = initializeApp(firebaseConfig, secondaryAppName);
-      const secondaryAuth = getAuth(secondaryApp);
-      
-      const userCred = await createUserWithEmailAndPassword(secondaryAuth, newEmail, newPassword);
-      const uid = userCred.user.uid;
-      
+      let uid = '';
+      try {
+        // 1. Create the user in Firebase Auth using a secondary instance
+        // This prevents the Founder from being logged out!
+        const userCred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, newPassword);
+        uid = userCred.user.uid;
+      } catch (authErr: any) {
+        if (authErr?.code === 'auth/email-already-in-use') {
+          try {
+            // Re-link existing Firebase Auth account if password matches
+            const existingCred = await signInWithEmailAndPassword(secondaryAuth, cleanEmail, newPassword);
+            uid = existingCred.user.uid;
+          } catch {
+            throw new Error(
+              'This email is already registered in Firebase Authentication with a different password. Enter their existing password to re-add them, or delete the user in Firebase Console → Authentication → Users.'
+            );
+          }
+        } else {
+          throw authErr;
+        }
+      }
+
       // Ensure the secondary instance logs out (just to be safe)
-      await signOut(secondaryAuth);
+      await signOut(secondaryAuth).catch(() => {});
+
+      // Check if already in team_members
+      const alreadyInTeam = members.some((m) => m.email.trim().toLowerCase() === cleanEmail);
+      if (alreadyInTeam) {
+        throw new Error('This email is already in Team Management.');
+      }
 
       // 2. Add them to our Firestore database
       await addDoc(collection(db, 'team_members'), {
-        name: newName,
-        email: newEmail,
+        name: cleanName,
+        email: cleanEmail,
         role: newRole,
         uid: uid,
         status: 'Active'
@@ -245,6 +270,7 @@ export default function TeamManagementPage() {
       console.error("Error creating user", error);
       setErrorMsg(error.message || "Failed to create user");
     } finally {
+      await deleteApp(secondaryApp).catch(() => {});
       setCreating(false);
     }
   };
