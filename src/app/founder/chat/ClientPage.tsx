@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from 'react';
-import { Send, Loader2, Trash2, Search, Users, MessageSquare, Check } from 'lucide-react';
+import { Send, Loader2, Trash2, Search, Users, MessageSquare, Check, X, Mail, Phone, ExternalLink } from 'lucide-react';
 import { db, auth } from '@/lib/firebase';
 import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDoc, doc, getDocs, where, deleteDoc, updateDoc } from 'firebase/firestore';
 import { onAuthStateChanged, User } from 'firebase/auth';
@@ -29,6 +29,8 @@ interface TeamMember {
   email: string;
   role: string;
   profilePicUrl?: string;
+  phone?: string;
+  status?: string;
 }
 
 export default function TeamChatPage() {
@@ -51,16 +53,21 @@ export default function TeamChatPage() {
   });
 
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+  const [viewingProfile, setViewingProfile] = useState<TeamMember | null>(null);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setSelectedUser(null);
+        if (viewingProfile) {
+          setViewingProfile(null);
+        } else {
+          setSelectedUser(null);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [viewingProfile]);
 
   // Fetch current user
   useEffect(() => {
@@ -346,7 +353,23 @@ export default function TeamChatPage() {
                 onClick={() => setSelectedUser(member)}
                 className={`w-full flex items-center gap-3 p-4 text-left transition-colors border-b border-border/50 hover:bg-secondary/50 ${selectedUser?.id === member.id ? 'bg-secondary' : ''}`}
               >
-                <div className="flex-shrink-0 w-10 h-10 rounded-full bg-foreground flex items-center justify-center text-background overflow-hidden border border-border">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  title={`View ${member.name}'s profile`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setViewingProfile(member);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      setViewingProfile(member);
+                    }
+                  }}
+                  className="flex-shrink-0 w-10 h-10 rounded-full bg-foreground flex items-center justify-center text-background overflow-hidden border border-border cursor-pointer hover:ring-2 hover:ring-primary/50 transition-all"
+                >
                   {member.profilePicUrl ? (
                     <img src={member.profilePicUrl} alt={member.name} className="w-full h-full object-cover" />
                   ) : (
@@ -379,7 +402,12 @@ export default function TeamChatPage() {
             <>
               {/* Chat Header */}
               <div className="h-16 border-b border-border px-6 flex items-center justify-between bg-background">
-                <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setViewingProfile(selectedUser)}
+                  title="View profile"
+                  className="flex items-center gap-3 text-left hover:opacity-80 transition-opacity cursor-pointer"
+                >
                   <div className="flex-shrink-0 w-8 h-8 rounded-full bg-foreground flex items-center justify-center text-background overflow-hidden border border-border">
                     {selectedUser.profilePicUrl ? (
                       <img src={selectedUser.profilePicUrl} alt={selectedUser.name} className="w-full h-full object-cover" />
@@ -391,7 +419,7 @@ export default function TeamChatPage() {
                     <div className="font-semibold text-sm text-foreground">{selectedUser.name}</div>
                     <div className="text-xs text-muted-foreground">{selectedUser.role}</div>
                   </div>
-                </div>
+                </button>
                 {messages.length > 0 && (
                   <button 
                     onClick={handleClearAll}
@@ -526,6 +554,82 @@ export default function TeamChatPage() {
           )}
         </div>
       </div>
+
+      {/* Member Profile Preview Modal */}
+      {viewingProfile && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setViewingProfile(null)}
+        >
+          <div
+            className="bg-card border border-border rounded-2xl shadow-2xl max-w-sm w-full p-6 relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setViewingProfile(null)}
+              className="absolute top-4 right-4 p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+              aria-label="Close profile"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex flex-col items-center text-center">
+              <div className="w-28 h-28 rounded-full bg-foreground text-background flex items-center justify-center overflow-hidden border-2 border-border shadow-md mb-4">
+                {viewingProfile.profilePicUrl ? (
+                  <img
+                    src={viewingProfile.profilePicUrl}
+                    alt={viewingProfile.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="font-bold text-3xl">
+                    {viewingProfile.name ? viewingProfile.name.charAt(0).toUpperCase() : '?'}
+                  </span>
+                )}
+              </div>
+
+              <h3 className="text-lg font-bold text-foreground">{viewingProfile.name}</h3>
+              <span className="mt-1 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-secondary text-foreground">
+                {viewingProfile.role}
+              </span>
+
+              <div className="w-full mt-5 space-y-2 text-left bg-secondary/40 rounded-xl p-3.5 border border-border/60">
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Mail className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate text-foreground">{viewingProfile.email}</span>
+                </div>
+                {viewingProfile.phone && (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Phone className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-foreground">{viewingProfile.phone}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="w-full mt-5 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedUser(viewingProfile);
+                    setViewingProfile(null);
+                  }}
+                  className="flex-1 py-2 px-3 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold transition-colors"
+                >
+                  Open Chat
+                </button>
+                <Link
+                  href={`/founder/team/${encodeURIComponent(viewingProfile.email)}`}
+                  className="flex-1 py-2 px-3 rounded-lg bg-foreground hover:opacity-90 text-background text-xs font-semibold flex items-center justify-center gap-1.5 transition-opacity"
+                >
+                  Full Profile
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
