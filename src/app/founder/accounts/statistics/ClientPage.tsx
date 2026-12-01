@@ -150,13 +150,23 @@ export default function StatisticsPage() {
 
         const monthlyChartData = Object.values(monthlyNetMap).sort((a, b) => a.rawMonth.localeCompare(b.rawMonth));
 
+        const formatLastDayOfMonth = (rawMonth: string) => {
+            const [yStr, mStr] = rawMonth.split('-');
+            const y = Number(yStr);
+            const m = Number(mStr);
+            const lastDate = new Date(y, m, 0);
+            const day = lastDate.getDate();
+            const mon = lastDate.toLocaleString('en-US', { month: 'short' });
+            const yr = String(y).slice(-2);
+            return `${day} ${mon} ${yr}`;
+        };
+
         const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-        const currentDisplayMonth = now.toLocaleString('en-US', { month: 'short', year: '2-digit' });
         const expectedMap: Record<string, { rawMonth: string, displayMonth: string, expectedBankBalance: number }> = {};
         Object.values(monthlyNetMap).forEach(m => {
             expectedMap[m.rawMonth] = {
                 rawMonth: m.rawMonth,
-                displayMonth: m.displayMonth,
+                displayMonth: formatLastDayOfMonth(m.rawMonth),
                 expectedBankBalance: m.rawMonth === currentMonthKey
                     ? currentBankBalance + totalPending
                     : m.closingBankBalance
@@ -165,7 +175,7 @@ export default function StatisticsPage() {
         if (!expectedMap[currentMonthKey]) {
             expectedMap[currentMonthKey] = {
                 rawMonth: currentMonthKey,
-                displayMonth: currentDisplayMonth,
+                displayMonth: formatLastDayOfMonth(currentMonthKey),
                 expectedBankBalance: currentBankBalance + totalPending
             };
         }
