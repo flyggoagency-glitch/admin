@@ -4,13 +4,16 @@ import { useState, useEffect, useRef } from 'react';
 import { db, auth } from '@/lib/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { collection, query, orderBy, onSnapshot, addDoc, deleteDoc, doc } from 'firebase/firestore';
-import { ClipboardList, Plus, Trash2, Calendar as CalendarIcon } from 'lucide-react';
+import { ClipboardList, Plus, Trash2, Calendar as CalendarIcon, Clock, CalendarDays, ListTodo, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { getLocalDateStr } from '@/components/FounderTaskReminder';
 
 interface FounderTask {
   id: string;
   title: string;
   createdAt: number;
+  deadlineType?: 'none' | 'today' | 'other';
+  dueDate?: string;
 }
 
 export default function FounderTasksPage() {
@@ -19,6 +22,9 @@ export default function FounderTasksPage() {
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [pendingTitle, setPendingTitle] = useState<string | null>(null);
+  const [showOtherDateInput, setShowOtherDateInput] = useState(false);
+  const [selectedOtherDate, setSelectedOtherDate] = useState('');
   
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -48,24 +54,38 @@ export default function FounderTasksPage() {
     return () => unsubscribeAuth();
   }, []);
 
-  const handleAddTask = async (e: React.FormEvent) => {
+  const handleAddTask = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTaskTitle.trim() || !user) return;
 
-    // Save title and clear immediately for instant typing of the next task
-    const titleToSave = newTaskTitle;
-    setNewTaskTitle('');
-    
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    setSelectedOtherDate(getLocalDateStr(tomorrow));
+    setShowOtherDateInput(false);
+    setPendingTitle(newTaskTitle.trim());
+  };
+
+  const saveTaskWithDeadline = async (
+    deadlineType: 'none' | 'today' | 'other',
+    dueDate?: string
+  ) => {
+    if (!pendingTitle || !user || isSubmitting) return;
+
+    const titleToSave = pendingTitle;
     setIsSubmitting(true);
     try {
       await addDoc(collection(db, 'users', user.uid, 'tasks'), {
         title: titleToSave,
-        createdAt: Date.now()
+        createdAt: Date.now(),
+        deadlineType,
+        ...(dueDate ? { dueDate } : {})
       });
+      setPendingTitle(null);
+      setNewTaskTitle('');
+      setShowOtherDateInput(false);
+      inputRef.current?.focus();
     } catch (error) {
       console.error("Error adding task:", error);
-      // Restore the text if it failed
-      setNewTaskTitle(titleToSave);
     } finally {
       setIsSubmitting(false);
     }
@@ -100,10 +120,27 @@ export default function FounderTasksPage() {
     }
   };
 
-  // Group tasks by date
+  const todayStr = getLocalDateStr();
+  const tomorrowDate = new Date();
+  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+  const tomorrowStr = getLocalDateStr(tomorrowDate);
+
+  // Group tasks by date (active deadline tasks due today or carried over appear under Today)
   const groupedTasks: Record<string, FounderTask[]> = {};
   tasks.forEach(task => {
-    const groupName = formatDateGroup(task.createdAt);
+    const isDeadline = task.deadlineType === 'today' || task.deadlineType === 'other';
+    let groupName: string;
+    if (isDeadline && task.dueDate) {
+      if (task.dueDate <= todayStr) {
+        groupName = 'Today';
+      } else {
+        const [y, m, d] = task.dueDate.split('-').map(Number);
+        const sched = new Date(y, m - 1, d);
+        groupName = `Scheduled • ${sched.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`;
+      }
+    } else {
+      groupName = formatDateGroup(task.createdAt);
+    }
     if (!groupedTasks[groupName]) {
       groupedTasks[groupName] = [];
     }
@@ -176,9 +213,21 @@ export default function FounderTasksPage() {
                             </svg>
                           </div>
                           <div className="flex flex-col">
-                            <span className="text-foreground text-lg group-hover:text-foreground/80 transition-colors">
-                              {task.title}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-foreground text-lg group-hover:text-foreground/80 transition-colors">
+                                {task.title}
+                              </span>
+                              {(task.deadlineType === 'today' || (task.deadlineType === 'other' && task.dueDate && task.dueDate <= todayStr)) && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                  Deadline: Today
+                                </span>
+                              )}
+                              {task.deadlineType === 'other' && task.dueDate && task.dueDate > todayStr && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                                  Deadline: {task.dueDate}
+                                </span>
+                              )}
+                            </div>
                             <span className="text-[10px] text-muted-foreground">
                               {new Date(task.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
                             </span>
@@ -199,6 +248,110 @@ export default function FounderTasksPage() {
           </div>
         )}
       </div>
+
+      {/* Choose Task Deadline Modal */}
+      <AnimatePresence>
+        {pendingTitle && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
+            onClick={() => !isSubmitting && setPendingTitle(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 relative"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setPendingTitle(null)}
+                disabled={isSubmitting}
+                className="absolute top-4 right-4 p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <h2 className="text-lg font-bold text-foreground mb-1">Set Task Deadline</h2>
+              <p className="text-xs text-muted-foreground mb-4 truncate">
+                Task: <span className="font-semibold text-foreground">{pendingTitle}</span>
+              </p>
+
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => saveTaskWithDeadline('today', todayStr)}
+                  className="w-full p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-left flex items-center gap-3 transition-colors cursor-pointer"
+                >
+                  <Clock className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <div>
+                    <div className="text-sm font-bold text-foreground">Deadline Today</div>
+                    <div className="text-xs text-muted-foreground">
+                      Hourly reminder + after 8:00 PM popup; carries to tomorrow if unfinished.
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setShowOtherDateInput((v) => !v)}
+                  className="w-full p-3.5 rounded-xl border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-left flex items-center gap-3 transition-colors cursor-pointer"
+                >
+                  <CalendarDays className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <div>
+                    <div className="text-sm font-bold text-foreground">Deadline Another Day</div>
+                    <div className="text-xs text-muted-foreground">
+                      Pick a future date — on that day it acts as Deadline Today.
+                    </div>
+                  </div>
+                </button>
+
+                {showOtherDateInput && (
+                  <div className="p-3 rounded-xl bg-secondary/40 border border-border space-y-2.5">
+                    <label className="block text-xs font-semibold text-foreground">
+                      Select Deadline Date
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="date"
+                        min={tomorrowStr}
+                        value={selectedOtherDate}
+                        onChange={(e) => setSelectedOtherDate(e.target.value)}
+                        className="flex-1 bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                      />
+                      <button
+                        type="button"
+                        disabled={!selectedOtherDate || isSubmitting}
+                        onClick={() => saveTaskWithDeadline('other', selectedOtherDate)}
+                        className="px-4 py-2 rounded-lg bg-foreground text-background text-xs font-bold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => saveTaskWithDeadline('none')}
+                  className="w-full p-3.5 rounded-xl border border-border bg-secondary/40 hover:bg-secondary text-left flex items-center gap-3 transition-colors cursor-pointer"
+                >
+                  <ListTodo className="w-5 h-5 text-muted-foreground shrink-0" />
+                  <div>
+                    <div className="text-sm font-bold text-foreground">Non-Deadline Task</div>
+                    <div className="text-xs text-muted-foreground">
+                      Regular task with no deadline reminders.
+                    </div>
+                  </div>
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { auth, db } from '@/lib/firebase';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { FounderSidebar } from '@/components/FounderSidebar';
 import { TopNav } from '@/components/TopNav';
+import { FounderTaskReminder } from '@/components/FounderTaskReminder';
 
 export default function FounderLayout({
   children,
@@ -70,6 +71,7 @@ export default function FounderLayout({
   return (
     <div className="flex min-h-screen bg-background">
       <FounderSidebar />
+      <FounderTaskReminder />
       <div className="flex-1 ml-64 flex flex-col relative">
         <TopNav />
         <main className="flex-1 p-8 overflow-y-auto">
