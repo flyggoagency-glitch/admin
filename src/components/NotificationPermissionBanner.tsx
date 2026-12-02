@@ -7,15 +7,19 @@ import { Bell, BellOff, X } from 'lucide-react';
  * Prompts logged-in users to enable browser notifications whenever
  * Notification.permission is 'default' or 'denied'.
  */
+const BANNER_STORAGE_KEY = 'flyggo_notification_banner_dismissed';
+
 export function NotificationPermissionBanner() {
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('granted');
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissed, setDismissed] = useState(true);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
       setPermission('unsupported');
       return;
     }
+    const alreadyHandled = localStorage.getItem(BANNER_STORAGE_KEY) === 'true';
+    setDismissed(alreadyHandled);
     setPermission(Notification.permission);
   }, []);
 
@@ -23,10 +27,17 @@ export function NotificationPermissionBanner() {
     return null;
   }
 
+  const handleDismiss = () => {
+    localStorage.setItem(BANNER_STORAGE_KEY, 'true');
+    setDismissed(true);
+  };
+
   const handleRequestPermission = async () => {
     try {
       const result = await Notification.requestPermission();
       setPermission(result);
+      localStorage.setItem(BANNER_STORAGE_KEY, 'true');
+      setDismissed(true);
       if (result === 'granted') {
         new Notification('Flyggo Portal Notifications Enabled', {
           body: 'You will now receive instant alerts for messages, follow-ups, and meetings.'
@@ -64,7 +75,7 @@ export function NotificationPermissionBanner() {
         )}
         <button
           type="button"
-          onClick={() => setDismissed(true)}
+          onClick={handleDismiss}
           className="p-1 rounded-md text-amber-700 hover:bg-amber-200/60 dark:text-amber-300 dark:hover:bg-amber-900/50 transition-colors cursor-pointer"
           title="Dismiss"
         >

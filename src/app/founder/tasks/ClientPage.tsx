@@ -25,6 +25,7 @@ export default function FounderTasksPage() {
   const [pendingTitle, setPendingTitle] = useState<string | null>(null);
   const [showOtherDateInput, setShowOtherDateInput] = useState(false);
   const [selectedOtherDate, setSelectedOtherDate] = useState('');
+  const [taskError, setTaskError] = useState('');
   
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -56,12 +57,14 @@ export default function FounderTasksPage() {
 
   const handleAddTask = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTaskTitle.trim() || !user) return;
+    const activeUser = user || auth.currentUser;
+    if (!activeUser) return;
 
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     setSelectedOtherDate(getLocalDateStr(tomorrow));
     setShowOtherDateInput(false);
+    setTaskError('');
     setPendingTitle(newTaskTitle.trim());
   };
 
@@ -69,12 +72,18 @@ export default function FounderTasksPage() {
     deadlineType: 'none' | 'today' | 'other',
     dueDate?: string
   ) => {
-    if (!pendingTitle || !user || isSubmitting) return;
+    const activeUser = user || auth.currentUser;
+    const titleToSave = (pendingTitle || '').trim();
+    if (!titleToSave) {
+      setTaskError('Please enter a task title.');
+      return;
+    }
+    if (!activeUser || isSubmitting) return;
 
-    const titleToSave = pendingTitle;
     setIsSubmitting(true);
+    setTaskError('');
     try {
-      await addDoc(collection(db, 'users', user.uid, 'tasks'), {
+      await addDoc(collection(db, 'users', activeUser.uid, 'tasks'), {
         title: titleToSave,
         createdAt: Date.now(),
         deadlineType,
@@ -84,8 +93,9 @@ export default function FounderTasksPage() {
       setNewTaskTitle('');
       setShowOtherDateInput(false);
       inputRef.current?.focus();
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error adding task:", error);
+      setTaskError(error?.message || 'Failed to save task. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -168,8 +178,8 @@ export default function FounderTasksPage() {
           />
           <button
             type="submit"
-            disabled={!newTaskTitle.trim() || isSubmitting}
-            className="bg-primary text-primary-foreground px-6 py-3 rounded-xl font-semibold shadow-sm hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center shrink-0"
+            disabled={isSubmitting}
+            className="bg-primary text-primary-foreground px-6 py-3 rounded-xl font-semibold shadow-sm hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center shrink-0 cursor-pointer"
           >
             <Plus className="w-5 h-5 mr-1" />
             Add
@@ -251,7 +261,7 @@ export default function FounderTasksPage() {
 
       {/* Choose Task Deadline Modal */}
       <AnimatePresence>
-        {pendingTitle && (
+        {pendingTitle !== null && (
           <div
             className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
             onClick={() => !isSubmitting && setPendingTitle(null)}
@@ -272,10 +282,21 @@ export default function FounderTasksPage() {
                 <X className="w-4 h-4" />
               </button>
 
-              <h2 className="text-lg font-bold text-foreground mb-1">Set Task Deadline</h2>
-              <p className="text-xs text-muted-foreground mb-4 truncate">
-                Task: <span className="font-semibold text-foreground">{pendingTitle}</span>
-              </p>
+              <h2 className="text-lg font-bold text-foreground mb-3">Set Task Deadline</h2>
+              <input
+                type="text"
+                autoFocus
+                value={pendingTitle}
+                onChange={(e) => {
+                  setPendingTitle(e.target.value);
+                  if (taskError) setTaskError('');
+                }}
+                placeholder="What needs to be done?"
+                className="w-full bg-background border border-border rounded-xl px-3.5 py-2.5 text-sm text-foreground mb-3 focus:outline-none focus:ring-2 focus:ring-primary/50"
+              />
+              {taskError && (
+                <p className="text-xs text-red-500 font-medium mb-3">{taskError}</p>
+              )}
 
               <div className="space-y-2.5">
                 <button
