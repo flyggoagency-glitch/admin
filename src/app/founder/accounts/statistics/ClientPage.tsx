@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, useEffect, useMemo } from 'react';
+import Link from 'next/link';
 import { auth, db } from '@/lib/firebase';
 import { collection, query, getDocs, doc, getDoc, orderBy } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
-import { Loader2, TrendingUp, TrendingDown, Landmark, BarChart2, CalendarDays, Scale, X, Briefcase } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { Loader2, TrendingUp, TrendingDown, Landmark, BarChart2, CalendarDays, Scale, Briefcase } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line } from 'recharts';
 
 export default function StatisticsPage() {
@@ -14,7 +15,6 @@ export default function StatisticsPage() {
     const [openingBalance, setOpeningBalance] = useState(0);
     const [totalPending, setTotalPending] = useState(0);
     const [loading, setLoading] = useState(true);
-    const [showProfitLossModal, setShowProfitLossModal] = useState(false);
 
     const fetchData = async (user: any) => {
         try {
@@ -293,14 +293,13 @@ export default function StatisticsPage() {
                     <h1 className="text-3xl font-bold tracking-tight text-foreground">Statistics & Performance</h1>
                     <p className="text-muted-foreground mt-1">Analyze your financial improvement between {stats.prevMonthName} and {stats.currentMonthName}.</p>
                 </div>
-                <button
-                    type="button"
-                    onClick={() => setShowProfitLossModal(true)}
+                <Link
+                    href="/founder/accounts/profit-loss"
                     className="bg-foreground text-background hover:opacity-90 px-4 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 shadow-sm transition-opacity cursor-pointer"
                 >
                     <Scale className="w-4 h-4" />
                     Profit / Loss
-                </button>
+                </Link>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -577,77 +576,6 @@ export default function StatisticsPage() {
                     </ResponsiveContainer>
                 </div>
             </motion.div>
-
-            {/* Present Month Profit / Loss Modal */}
-            <AnimatePresence>
-                {showProfitLossModal && (
-                    <div
-                        className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
-                        onClick={() => setShowProfitLossModal(false)}
-                    >
-                        <motion.div
-                            initial={{ opacity: 0, scale: 0.95 }}
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.95 }}
-                            className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 relative"
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            <button
-                                type="button"
-                                onClick={() => setShowProfitLossModal(false)}
-                                className="absolute top-4 right-4 p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
-                            >
-                                <X className="w-4 h-4" />
-                            </button>
-
-                            <div className="flex items-center gap-2.5 mb-1">
-                                <Scale className="w-5 h-5 text-foreground" />
-                                <h2 className="text-xl font-bold text-foreground">Profit / Loss</h2>
-                            </div>
-                            <p className="text-xs text-muted-foreground mb-5">
-                                Summary for {stats.currentMonthName} (Present Month)
-                            </p>
-
-                            <div className="space-y-3">
-                                <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between">
-                                    <span className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
-                                        Total Amount Credited
-                                    </span>
-                                    <span className="text-lg font-bold text-emerald-600 dark:text-emerald-400">
-                                        ₹ {stats.currentMonthCredited.toLocaleString('en-IN')}
-                                    </span>
-                                </div>
-
-                                <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-between">
-                                    <span className="text-sm font-medium text-red-700 dark:text-red-300">
-                                        Total Amount Spent
-                                    </span>
-                                    <span className="text-lg font-bold text-red-600 dark:text-red-400">
-                                        ₹ {stats.currentMonthSpent.toLocaleString('en-IN')}
-                                    </span>
-                                </div>
-
-                                <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-between">
-                                    <span className="text-sm font-medium text-amber-800 dark:text-amber-300">
-                                        Total Project Taken (Project Cost)
-                                    </span>
-                                    <span className="text-lg font-bold text-amber-600 dark:text-amber-400">
-                                        ₹ {stats.currentMonthProjectTotal.toLocaleString('en-IN')}
-                                    </span>
-                                </div>
-
-                                <div className="pt-2 border-t border-border flex items-center justify-between text-sm">
-                                    <span className="text-muted-foreground font-medium">Net (Credited − Spent)</span>
-                                    <span className={`font-bold ${stats.currentMonthCredited - stats.currentMonthSpent >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                                        {stats.currentMonthCredited - stats.currentMonthSpent >= 0 ? '+' : ''}
-                                        ₹ {(stats.currentMonthCredited - stats.currentMonthSpent).toLocaleString('en-IN')}
-                                    </span>
-                                </div>
-                            </div>
-                        </motion.div>
-                    </div>
-                )}
-            </AnimatePresence>
         </div>
     );
 }
