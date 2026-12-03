@@ -634,7 +634,7 @@ export default function FounderDashboard() {
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-mono text-muted-foreground">{member.timeString}</span>
-                        {member.status === 'Absent' && member.memberDocId && (
+                        {member.memberDocId && (
                           <button 
                             onClick={() => handleRequestUpdate(member.memberDocId, member.email)} 
                             className="text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 dark:bg-yellow-950/50 dark:text-yellow-300 dark:border-yellow-800 dark:hover:bg-yellow-900/60 px-2 py-1 rounded-md transition-colors cursor-pointer"
