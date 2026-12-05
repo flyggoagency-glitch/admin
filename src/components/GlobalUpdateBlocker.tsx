@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { db } from '@/lib/firebase';
 import { collection, query, where, onSnapshot, doc, updateDoc, arrayUnion } from 'firebase/firestore';
 import { useAttendance } from '@/components/AttendanceProvider';
+import { resolveFounderUid } from '@/lib/chat-notifications';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Phone, Send, PhoneCall } from 'lucide-react';
 
@@ -104,11 +105,7 @@ export function GlobalUpdateBlocker() {
       // 1. Send the response as a message to the Founder
       const { collection, getDocs, addDoc, serverTimestamp, query, where } = await import('firebase/firestore');
       
-      const usersSnap = await getDocs(collection(db, 'users'));
-      let founderUid = '';
-      if (!usersSnap.empty) {
-        founderUid = usersSnap.docs[0].id;
-      }
+      const founderUid = (await resolveFounderUid()) || '';
 
       if (founderUid && user?.email) {
         const roomId = `${founderUid}_${user.email}`;

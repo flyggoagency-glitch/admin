@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { PhoneCall, Plus, Search, X, Loader2, Check, Trash2, AlertCircle, Calendar } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { db, auth } from '@/lib/firebase';
+import { resolveFounderUid } from '@/lib/chat-notifications';
 import { collection, addDoc, query, where, onSnapshot, serverTimestamp, doc, updateDoc, deleteDoc, getDocs } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 
@@ -90,12 +91,8 @@ export default function TelecallerLeadsPage() {
   const notifyFounderForConversionApproval = async (leadId: string, leadName: string, leadPhone: string) => {
     if (!auth.currentUser || !auth.currentUser.email) return;
     try {
-      const usersSnap = await getDocs(collection(db, 'users'));
-      if (!usersSnap.empty) {
-        const founderDoc =
-          usersSnap.docs.find((d) => (d.data().role || '').toString().trim().toLowerCase() === 'founder') ||
-          usersSnap.docs[0];
-        const founderUid = founderDoc.id;
+      const founderUid = await resolveFounderUid();
+      if (founderUid) {
         const roomId = `${founderUid}_${auth.currentUser.email}`;
 
         await addDoc(collection(db, 'team_messages'), {

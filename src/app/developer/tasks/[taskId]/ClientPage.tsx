@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { useAttendance } from '@/components/AttendanceProvider';
 import { db, auth } from '@/lib/firebase';
+import { resolveFounderUid } from '@/lib/chat-notifications';
 import { doc, getDoc, updateDoc, addDoc, collection, getDocs, serverTimestamp } from 'firebase/firestore';
 
 interface ProjectData {
@@ -163,11 +164,7 @@ export default function TaskWorkspacePage() {
       await updateDoc(doc(db, 'projects', taskId), { status: 'Pending Team Verification' });
 
       try {
-        const usersSnap = await getDocs(collection(db, 'users'));
-        let founderUid = '';
-        if (!usersSnap.empty) {
-          founderUid = usersSnap.docs[0].id;
-        }
+        const founderUid = (await resolveFounderUid()) || '';
 
         const currentUser = auth.currentUser;
         if (founderUid && currentUser && currentUser.email) {
