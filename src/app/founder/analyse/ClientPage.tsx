@@ -51,6 +51,7 @@ export default function AnalysePage() {
   }, []);
 
   const [viewMode, setViewMode] = useState<'all' | 'active' | 'completed'>('all');
+  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'name_asc' | 'name_desc' | 'status'>('newest');
   const [showCharts, setShowCharts] = useState(false);
   const handleClearAll = async () => {
     const ok = await showConfirm({
@@ -274,18 +275,33 @@ export default function AnalysePage() {
             {viewMode === 'all' ? 'All Projects Log' : viewMode === 'active' ? 'Currently Working Projects Log' : 'Completed Projects Log'}
           </h2>
           
-          {viewMode === 'completed' && (
-            <select 
-              value={filter}
-              onChange={(e) => setFilter(e.target.value as any)}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as any)}
               className="text-sm bg-background border border-border text-foreground px-4 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 cursor-pointer shadow-sm"
+              aria-label="Sort projects"
             >
-              <option value="All Time">All Time</option>
-              <option value="Today">Today</option>
-              <option value="This Week">This Week</option>
-              <option value="This Month">This Month</option>
+              <option value="newest">Newest First</option>
+              <option value="oldest">Oldest First</option>
+              <option value="name_asc">Name (A–Z)</option>
+              <option value="name_desc">Name (Z–A)</option>
+              <option value="status">Status</option>
             </select>
-          )}
+
+            {viewMode === 'completed' && (
+              <select 
+                value={filter}
+                onChange={(e) => setFilter(e.target.value as any)}
+                className="text-sm bg-background border border-border text-foreground px-4 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 cursor-pointer shadow-sm"
+              >
+                <option value="All Time">All Time</option>
+                <option value="Today">Today</option>
+                <option value="This Week">This Week</option>
+                <option value="This Month">This Month</option>
+              </select>
+            )}
+          </div>
         </div>
         
         {displayedProjects.length === 0 ? (
@@ -307,12 +323,21 @@ export default function AnalysePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {displayedProjects
+                {[...displayedProjects]
                   .sort((a, b) => {
-                    if (viewMode === 'completed') {
-                      return (b.completedAt || 0) - (a.completedAt || 0);
-                    }
-                    return a.name.localeCompare(b.name);
+                    const getTime = (p: Project) => {
+                      const val: any = p.createdAt ?? p.completedAt;
+                      if (!val) return 0;
+                      if (typeof val?.toDate === 'function') return val.toDate().getTime();
+                      if (typeof val === 'number') return val;
+                      const parsed = Date.parse(String(val));
+                      return Number.isNaN(parsed) ? 0 : parsed;
+                    };
+                    if (sortBy === 'newest') return getTime(b) - getTime(a);
+                    if (sortBy === 'oldest') return getTime(a) - getTime(b);
+                    if (sortBy === 'name_asc') return (a.name || '').localeCompare(b.name || '');
+                    if (sortBy === 'name_desc') return (b.name || '').localeCompare(a.name || '');
+                    return (a.status || '').localeCompare(b.status || '');
                   })
                   .map((project) => (
                   <tr key={project.id} className="hover:bg-muted/10 transition-colors">
