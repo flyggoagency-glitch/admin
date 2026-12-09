@@ -492,7 +492,8 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
             ) : (
               messages.map((msg, index) => {
                 const isMe = user?.uid === msg.uid;
-                const initial = msg.senderName ? msg.senderName.charAt(0).toUpperCase() : '?';
+                const displaySenderName = msg.senderName === 'System (Founder)' ? `${founderInfo.name} (Founder)` : msg.senderName;
+                const initial = displaySenderName ? displaySenderName.charAt(0).toUpperCase() : '?';
                 const dateLabel = formatChatDateDivider(msg.createdAt);
                 const prevDateLabel = index > 0 ? formatChatDateDivider(messages[index - 1].createdAt) : null;
                 const showDateDivider = dateLabel !== prevDateLabel;
@@ -517,7 +518,7 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
 
                     <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-[70%]`}>
                       <div className="flex items-baseline gap-2 mb-1 px-1">
-                        <span className="text-[10px] text-muted-foreground">{msg.senderName}</span>
+                        <span className="text-[10px] text-muted-foreground">{displaySenderName}</span>
                         <span className="text-[10px] text-muted-foreground opacity-70">{formatTime(msg.createdAt)}</span>
                       </div>
 

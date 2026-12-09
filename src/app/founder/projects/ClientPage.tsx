@@ -142,10 +142,14 @@ export default function ProjectAssignmentsPage() {
         // Also send automated chat message to the assignee
         if (newAssignee) {
           let founderId = auth.currentUser.uid;
+          let founderName = auth.currentUser.displayName || 'Founder';
+          let founderPicUrl = auth.currentUser.photoURL || '';
           const usersSnap = await getDocs(collection(db, 'users'));
           if (!usersSnap.empty) {
             const founderDoc = usersSnap.docs.find(doc => doc.data().role === 'Founder') || usersSnap.docs[0];
             founderId = founderDoc.id;
+            founderName = founderDoc.data().name || founderName;
+            founderPicUrl = founderDoc.data().profilePicUrl || founderPicUrl;
           }
           const roomId = founderId + '_' + newAssignee;
           await addDoc(collection(db, 'team_messages'), {
@@ -153,9 +157,9 @@ export default function ProjectAssignmentsPage() {
             uid: auth.currentUser.uid,
             roomId: roomId,
             createdAt: serverTimestamp(),
-            senderName: 'System (Founder)',
-            senderRole: 'System',
-            senderPicUrl: auth.currentUser.photoURL || '',
+            senderName: `${founderName} (Founder)`,
+            senderRole: 'Founder',
+            senderPicUrl: founderPicUrl,
             read: false
           });
         }
