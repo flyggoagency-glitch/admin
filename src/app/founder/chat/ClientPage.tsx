@@ -7,6 +7,7 @@ import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDoc
 import { onAuthStateChanged, User } from 'firebase/auth';
 import Link from 'next/link';
 import { useModal } from '@/components/CustomModalProvider';
+import { formatChatDateDivider } from '@/lib/chat-notifications';
 
 interface Message {
   id: string;
@@ -448,12 +449,23 @@ export default function TeamChatPage() {
                     <p className="text-xs mt-1">Start a conversation with {selectedUser.name.split(' ')[0]}!</p>
                   </div>
                 ) : (
-                  messages.map((msg) => {
+                  messages.map((msg, index) => {
                     const isMe = user && msg.uid === user.uid;
                     const initial = msg.senderName ? msg.senderName.charAt(0).toUpperCase() : '?';
+                    const dateLabel = formatChatDateDivider(msg.createdAt);
+                    const prevDateLabel = index > 0 ? formatChatDateDivider(messages[index - 1].createdAt) : null;
+                    const showDateDivider = dateLabel !== prevDateLabel;
 
                     return (
-                      <div key={msg.id} className={`flex gap-3 ${isMe ? 'flex-row-reverse' : ''} group/message`}>
+                      <div key={msg.id}>
+                        {showDateDivider && (
+                          <div className="flex justify-center my-3">
+                            <span className="px-3 py-1 rounded-full bg-secondary/80 border border-border/60 text-[11px] font-semibold text-muted-foreground">
+                              {dateLabel}
+                            </span>
+                          </div>
+                        )}
+                      <div className={`flex gap-3 ${isMe ? 'flex-row-reverse' : ''} group/message`}>
                         <div className="flex-shrink-0 w-8 h-8 rounded-full bg-secondary overflow-hidden border border-border flex items-center justify-center mt-1">
                           {msg.senderPicUrl ? (
                             <img src={msg.senderPicUrl} alt={msg.senderName} className="w-full h-full object-cover" />
@@ -522,6 +534,7 @@ export default function TeamChatPage() {
                             )}
                           </div>
                         </div>
+                      </div>
                       </div>
                     );
                   })

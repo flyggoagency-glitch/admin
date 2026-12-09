@@ -27,6 +27,7 @@ interface AttendanceRecord {
   timeString: string;
   status: 'Present' | 'Late' | 'Absent';
   memberDocId?: string;
+  updateRequested?: boolean;
 }
 
 export default function FounderDashboard() {
@@ -92,6 +93,7 @@ export default function FounderDashboard() {
           lastTask?: string;
           lastDescription?: string;
           lastAttendanceTimestamp?: number;
+          updateRequested?: boolean;
         }>();
         const uidToEmail = new Map<string, string>();
 
@@ -129,7 +131,8 @@ export default function FounderDashboard() {
               lastCheckInTime: d.lastCheckInTime,
               lastTask: d.lastTask,
               lastDescription: d.lastDescription,
-              lastAttendanceTimestamp: d.lastAttendanceTimestamp
+              lastAttendanceTimestamp: d.lastAttendanceTimestamp,
+              updateRequested: d.updateRequested === true
             });
             if (uid) {
               uidToEmail.set(uid, normEmail);
@@ -231,7 +234,8 @@ export default function FounderDashboard() {
                 description,
                 timeString,
                 status,
-                memberDocId: member?.id
+                memberDocId: member?.id,
+                updateRequested: Boolean(member?.updateRequested)
               };
             }
             return;
@@ -245,7 +249,8 @@ export default function FounderDashboard() {
             description,
             timeString,
             status,
-            memberDocId: member?.id
+            memberDocId: member?.id,
+            updateRequested: Boolean(member?.updateRequested)
           });
           processedEmails.add(normEmail);
         });
@@ -269,7 +274,8 @@ export default function FounderDashboard() {
                 description: mem.lastDescription || '',
                 timeString: mem.lastCheckInTime || '--:--',
                 status: syncedStatus,
-                memberDocId: mem.id
+                memberDocId: mem.id,
+                updateRequested: Boolean(mem.updateRequested)
               });
             } else {
               fetchedRecords.push({
@@ -280,7 +286,8 @@ export default function FounderDashboard() {
                 description: 'Did not mark attendance',
                 timeString: '--:--',
                 status: 'Absent',
-                memberDocId: mem.id
+                memberDocId: mem.id,
+                updateRequested: Boolean(mem.updateRequested)
               });
             }
             processedEmails.add(normEmail);
@@ -415,13 +422,41 @@ export default function FounderDashboard() {
     setRefreshTrigger(prev => prev + 1);
   };
 
-  const handleRequestUpdate = async (memberDocId: string | undefined, email: string) => {
+  const handleRequestUpdate = async (
+    memberDocId: string | undefined,
+    email: string,
+    isCurrentlyPinged?: boolean
+  ) => {
     if (!memberDocId) {
       await showAlert({
         title: "Member Not Found",
         message: "Cannot find user record to ping. Make sure they are correctly added in the Team page.",
         type: "warning"
       });
+      return;
+    }
+
+    if (isCurrentlyPinged) {
+      const ok = await showConfirm({
+        title: "Cancel Ping",
+        message: `Remove the active ping for ${email}?`,
+        confirmText: "Unping",
+        isDestructive: true
+      });
+      if (ok) {
+        try {
+          await updateDoc(doc(db, 'team_members', memberDocId), {
+            updateRequested: false
+          });
+        } catch (error: any) {
+          console.error('Failed to cancel ping:', error);
+          await showAlert({
+            title: "Action Failed",
+            message: "Failed to cancel ping. Check console for details.",
+            type: "error"
+          });
+        }
+      }
       return;
     }
     
@@ -636,11 +671,16 @@ export default function FounderDashboard() {
                         <span className="text-sm font-mono text-muted-foreground">{member.timeString}</span>
                         {member.memberDocId && (
                           <button 
-                            onClick={() => handleRequestUpdate(member.memberDocId, member.email)} 
-                            className="text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 dark:bg-yellow-950/50 dark:text-yellow-300 dark:border-yellow-800 dark:hover:bg-yellow-900/60 px-2 py-1 rounded-md transition-colors cursor-pointer"
-                            title="Force them to send an update"
+                            onClick={() => handleRequestUpdate(member.memberDocId, member.email, member.updateRequested)} 
+                            className={cn(
+                              "text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-md transition-colors cursor-pointer border",
+                              member.updateRequested
+                                ? "text-red-700 bg-red-100 hover:bg-red-200 border-red-300 dark:bg-red-950/50 dark:text-red-300 dark:border-red-800 dark:hover:bg-red-900/60"
+                                : "text-amber-800 bg-amber-100 hover:bg-amber-200 border-amber-300 dark:bg-yellow-950/50 dark:text-yellow-300 dark:border-yellow-800 dark:hover:bg-yellow-900/60"
+                            )}
+                            title={member.updateRequested ? "Cancel active ping" : "Force them to send an update"}
                           >
-                            Ping
+                            {member.updateRequested ? 'Unping' : 'Ping'}
                           </button>
                         )}
                       </div>

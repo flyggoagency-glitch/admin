@@ -7,7 +7,7 @@ import { collection, query, onSnapshot, addDoc, serverTimestamp, doc, getDocs, w
 import { onAuthStateChanged, User } from 'firebase/auth';
 import Link from 'next/link';
 import { useModal } from '@/components/CustomModalProvider';
-import { getStartOfTodayMs, isExpiredPeerMessage } from '@/lib/chat-notifications';
+import { getStartOfTodayMs, isExpiredPeerMessage, formatChatDateDivider } from '@/lib/chat-notifications';
 
 interface Message {
   id: string;
@@ -490,12 +490,23 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
                 No messages here yet. Say hello!
               </div>
             ) : (
-              messages.map((msg) => {
+              messages.map((msg, index) => {
                 const isMe = user?.uid === msg.uid;
                 const initial = msg.senderName ? msg.senderName.charAt(0).toUpperCase() : '?';
+                const dateLabel = formatChatDateDivider(msg.createdAt);
+                const prevDateLabel = index > 0 ? formatChatDateDivider(messages[index - 1].createdAt) : null;
+                const showDateDivider = dateLabel !== prevDateLabel;
 
                 return (
-                  <div key={msg.id} className={`flex items-start gap-3 group/message ${isMe ? 'flex-row-reverse' : 'flex-row'}`}>
+                  <div key={msg.id}>
+                    {showDateDivider && (
+                      <div className="flex justify-center my-3">
+                        <span className="px-3 py-1 rounded-full bg-secondary/80 border border-border/60 text-[11px] font-semibold text-muted-foreground">
+                          {dateLabel}
+                        </span>
+                      </div>
+                    )}
+                  <div className={`flex items-start gap-3 group/message ${isMe ? 'flex-row-reverse' : 'flex-row'}`}>
                     <div className="w-8 h-8 rounded-full bg-secondary border border-border flex items-center justify-center overflow-hidden shrink-0 mt-1">
                       {msg.senderPicUrl ? (
                         <img src={msg.senderPicUrl} alt={msg.senderName} className="w-full h-full object-cover" />
@@ -533,6 +544,7 @@ export function MemberTeamChat({ defaultRoleLabel = 'Member' }: { defaultRoleLab
                         </div>
                       </div>
                     </div>
+                  </div>
                   </div>
                 );
               })

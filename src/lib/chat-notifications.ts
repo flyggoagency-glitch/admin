@@ -29,6 +29,23 @@ export function getMessageCreatedAtMs(createdAt: unknown): number | null {
   return null;
 }
 
+export function formatChatDateDivider(createdAt: unknown): string {
+  const ms = getMessageCreatedAtMs(createdAt);
+  if (!ms) return 'Today';
+  const msgDate = new Date(ms);
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+
+  if (msgDate.toDateString() === today.toDateString()) return 'Today';
+  if (msgDate.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return msgDate.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+}
+
 export function isExpiredPeerMessage(
   roomId: unknown,
   createdAt: unknown,
