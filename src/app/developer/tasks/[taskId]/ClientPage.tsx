@@ -99,8 +99,8 @@ export default function TaskWorkspacePage() {
   let canProceed = false;
   if (currentStep === 1) canProceed = callCompleted;
   if (currentStep === 2) canProceed = thirtyPercent;
-  if (currentStep === 3) canProceed = liveUrl.length > 5;
-  if (currentStep === 4) canProceed = clientSatisfied;
+  if (currentStep === 3) canProceed = clientSatisfied;
+  if (currentStep === 4) canProceed = liveUrl.length > 5;
   if (currentStep === 5) canProceed = seoCompleted;
   if (currentStep === 6) canProceed = true; // Tech stack is optional
   if (currentStep === 7) canProceed = githubLink.length > 5;
@@ -144,7 +144,7 @@ export default function TaskWorkspacePage() {
             progress: newProgress, 
             [`stepTimestamps.${currentStep}`]: timestamp
           };
-          if (currentStep === 3 && liveUrl) updateData.liveUrl = liveUrl;
+          if (currentStep === 4 && liveUrl) updateData.liveUrl = liveUrl;
           if (currentStep === 7 && githubLink) updateData.githubLink = githubLink;
           
           await updateDoc(doc(db, 'projects', taskId), updateData);
@@ -380,28 +380,6 @@ export default function TaskWorkspacePage() {
 
           {currentStep === 3 && (
             <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
-              <h3 className="text-2xl font-bold text-foreground mb-2">Deployment</h3>
-              <p className="text-muted-foreground text-sm mb-4">Provide the live URL where the project is currently hosted.</p>
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-semibold text-muted-foreground uppercase">Live URL</label>
-                  {isStepSaved && <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded border border-blue-200 font-bold">SAVED</span>}
-                </div>
-                <input 
-                  type="url" 
-                  placeholder="https://..."
-                  value={liveUrl}
-                  disabled={isStepSaved}
-                  onChange={(e) => setLiveUrl(e.target.value)}
-                  className="w-full bg-background border border-border rounded-lg py-3 px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring transition-all disabled:opacity-70"
-                />
-              </div>
-              {renderSaveButton()}
-            </div>
-          )}
-
-          {currentStep === 4 && (
-            <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
               <h3 className="text-2xl font-bold text-foreground mb-2">Client Approval</h3>
               <label className={cn(
                 "flex items-start gap-4 group bg-background border p-6 rounded-xl transition-all",
@@ -425,9 +403,31 @@ export default function TaskWorkspacePage() {
                     Client Satisfied
                     {isStepSaved && <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded border border-blue-200">SAVED</span>}
                   </div>
-                  <div className="text-sm text-muted-foreground leading-relaxed">Confirm that the client has reviewed the live site and is completely satisfied with the result.</div>
+                  <div className="text-sm text-muted-foreground leading-relaxed">Confirm that the client has reviewed the progress and approved moving forward to deployment.</div>
                 </div>
               </label>
+              {renderSaveButton()}
+            </div>
+          )}
+
+          {currentStep === 4 && (
+            <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
+              <h3 className="text-2xl font-bold text-foreground mb-2">Deployment</h3>
+              <p className="text-muted-foreground text-sm mb-4">Provide the live URL where the project is currently hosted.</p>
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-muted-foreground uppercase">Live URL</label>
+                  {isStepSaved && <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded border border-blue-200 font-bold">SAVED</span>}
+                </div>
+                <input 
+                  type="url" 
+                  placeholder="https://..."
+                  value={liveUrl}
+                  disabled={isStepSaved}
+                  onChange={(e) => setLiveUrl(e.target.value)}
+                  className="w-full bg-background border border-border rounded-lg py-3 px-4 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring transition-all disabled:opacity-70"
+                />
+              </div>
               {renderSaveButton()}
             </div>
           )}

@@ -506,7 +506,7 @@ export default function FounderProjectViewPage() {
 
           {currentStep === 3 && (
             <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
-              <h3 className="text-2xl font-bold text-foreground mb-2">Deployment</h3>
+              <h3 className="text-2xl font-bold text-foreground mb-2">Client Approval</h3>
               <div className="flex items-start gap-4 bg-background border border-border p-6 rounded-xl">
                 <div className={cn(
                   "w-6 h-6 rounded border-2 flex items-center justify-center mt-0.5 shrink-0",
@@ -516,13 +516,45 @@ export default function FounderProjectViewPage() {
                 </div>
                 <div>
                   <div className="text-lg font-bold text-foreground mb-1 flex items-center gap-3">
-                    Live URL Provided
+                    Client Satisfied
                     {lastSavedStep >= 3 ? (
                       <div className="flex items-center gap-2">
                         <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded border border-green-200">VERIFIED</span>
                         {project.stepTimestamps?.['3'] && (
                           <span className="text-xs font-semibold text-muted-foreground bg-secondary px-2 py-0.5 rounded border border-border">
                             {project.stepTimestamps['3']}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded border border-yellow-200">PENDING</span>
+                    )}
+                  </div>
+                  <div className="text-sm text-muted-foreground leading-relaxed">The client has reviewed the progress and approved moving forward to deployment.</div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {currentStep === 4 && (
+            <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
+              <h3 className="text-2xl font-bold text-foreground mb-2">Deployment</h3>
+              <div className="flex items-start gap-4 bg-background border border-border p-6 rounded-xl">
+                <div className={cn(
+                  "w-6 h-6 rounded border-2 flex items-center justify-center mt-0.5 shrink-0",
+                  lastSavedStep >= 4 ? "bg-foreground border-foreground text-background" : "bg-background border-border"
+                )}>
+                  {lastSavedStep >= 4 && <Check className="w-4 h-4 stroke-[3]" />}
+                </div>
+                <div>
+                  <div className="text-lg font-bold text-foreground mb-1 flex items-center gap-3">
+                    Live URL Provided
+                    {lastSavedStep >= 4 ? (
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded border border-green-200">VERIFIED</span>
+                        {project.stepTimestamps?.['4'] && (
+                          <span className="text-xs font-semibold text-muted-foreground bg-secondary px-2 py-0.5 rounded border border-border">
+                            {project.stepTimestamps['4']}
                           </span>
                         )}
                       </div>
@@ -540,38 +572,6 @@ export default function FounderProjectViewPage() {
                       </div>
                     )}
                   </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {currentStep === 4 && (
-            <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
-              <h3 className="text-2xl font-bold text-foreground mb-2">Client Approval</h3>
-              <div className="flex items-start gap-4 bg-background border border-border p-6 rounded-xl">
-                <div className={cn(
-                  "w-6 h-6 rounded border-2 flex items-center justify-center mt-0.5 shrink-0",
-                  lastSavedStep >= 4 ? "bg-foreground border-foreground text-background" : "bg-background border-border"
-                )}>
-                  {lastSavedStep >= 4 && <Check className="w-4 h-4 stroke-[3]" />}
-                </div>
-                <div>
-                  <div className="text-lg font-bold text-foreground mb-1 flex items-center gap-3">
-                    Client Satisfied
-                    {lastSavedStep >= 4 ? (
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded border border-green-200">VERIFIED</span>
-                        {project.stepTimestamps?.['4'] && (
-                          <span className="text-xs font-semibold text-muted-foreground bg-secondary px-2 py-0.5 rounded border border-border">
-                            {project.stepTimestamps['4']}
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded border border-yellow-200">PENDING</span>
-                    )}
-                  </div>
-                  <div className="text-sm text-muted-foreground leading-relaxed">The client has reviewed the live site and is completely satisfied with the result.</div>
                 </div>
               </div>
             </div>
