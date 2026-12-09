@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from 'react';
-import { PhoneCall, Plus, Search, X, Loader2, Check, Trash2, AlertCircle, Calendar } from 'lucide-react';
+import { PhoneCall, Plus, Search, X, Loader2, Check, Trash2, AlertCircle, Calendar, Pencil } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { db, auth } from '@/lib/firebase';
 import { resolveFounderUid } from '@/lib/chat-notifications';
@@ -20,6 +20,9 @@ interface Lead {
 
 export default function TelecallerLeadsPage() {
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('All');
+  const [dateFilter, setDateFilter] = useState<'all' | 'overdue' | 'today' | 'tomorrow' | 'upcoming' | 'no_date'>('all');
+  const [sortBy, setSortBy] = useState<'followup_soonest' | 'followup_latest' | 'newest' | 'oldest' | 'status' | 'name'>('followup_soonest');
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
   
@@ -38,6 +41,18 @@ export default function TelecallerLeadsPage() {
   const [meetingDate, setMeetingDate] = useState('');
   const [meetingError, setMeetingError] = useState('');
   const [isUpdatingMeeting, setIsUpdatingMeeting] = useState(false);
+
+  // Edit Lead / Follow-up Modal state
+  const [editingLead, setEditingLead] = useState<Lead | null>(null);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    phone: '',
+    status: 'Follow-up',
+    notes: '',
+    followUpDate: ''
+  });
+  const [editError, setEditError] = useState('');
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   // Form states
   const [formData, setFormData] = useState({
@@ -270,6 +285,72 @@ export default function TelecallerLeadsPage() {
     }
   };
 
+  const openEditModal = (lead: Lead) => {
+    setEditingLead(lead);
+    setEditForm({
+      name: lead.name || '',
+      phone: lead.phone || '',
+      status: lead.status || 'Follow-up',
+      notes: lead.notes || '',
+      followUpDate: lead.followUpDate || ''
+    });
+    setEditError('');
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingLead) return;
+    setEditError('');
+
+    if (!editForm.name.trim() || !editForm.phone.trim()) {
+      setEditError('Please fill in lead name and phone number.');
+      return;
+    }
+
+    const needsFollowUpDate = editForm.status === 'Follow-up' || editForm.status === 'Meeting Scheduled';
+    if (needsFollowUpDate && !editForm.followUpDate) {
+      setEditError('Please select a follow-up / meeting date and time.');
+      return;
+    }
+
+    if (needsFollowUpDate && editForm.followUpDate && editForm.followUpDate !== editingLead.followUpDate) {
+      const selectedTime = new Date(editForm.followUpDate).getTime();
+      if (Number.isNaN(selectedTime) || selectedTime <= Date.now()) {
+        setEditError('Please select a future date and time.');
+        return;
+      }
+    }
+
+    setIsSavingEdit(true);
+    try {
+      const isDirectConvert = editForm.status === 'Converted';
+      const nextStatus = isDirectConvert ? 'Pending Conversion' : editForm.status;
+
+      await updateDoc(doc(db, 'leads', editingLead.id), {
+        name: editForm.name.trim(),
+        phone: editForm.phone.trim(),
+        status: nextStatus,
+        notes: editForm.notes,
+        followUpDate: needsFollowUpDate ? editForm.followUpDate : '',
+        updatedAt: serverTimestamp()
+      });
+
+      if (isDirectConvert && editingLead.status !== 'Pending Conversion') {
+        await notifyFounderForConversionApproval(editingLead.id, editForm.name.trim(), editForm.phone.trim());
+      }
+
+      setEditingLead(null);
+    } catch (err: any) {
+      if (err?.code === 'permission-denied') {
+        setEditError('Permission Denied: Unable to update this lead.');
+      } else {
+        setEditError(err?.message || 'Failed to update lead.');
+      }
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
   const formatToDDMMYYYY = (dateObj: Date, includeTime = false) => {
     const dd = String(dateObj.getDate()).padStart(2, '0');
     const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
@@ -279,13 +360,71 @@ export default function TelecallerLeadsPage() {
     return `${dd}/${mm}/${yyyy}, ${time}`;
   };
 
-  const filteredLeads = leads.filter(lead => 
-    lead.status !== 'Converted' && (
-      lead.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      lead.phone.includes(searchQuery) ||
-      lead.status.toLowerCase().includes(searchQuery.toLowerCase())
-    )
-  );
+  const getFollowUpMs = (lead: Lead): number | null => {
+    if (!lead.followUpDate) return null;
+    const ms = new Date(lead.followUpDate).getTime();
+    return Number.isNaN(ms) ? null : ms;
+  };
+
+  const activeLeads = leads.filter((lead) => lead.status !== 'Converted');
+
+  const filteredLeads = activeLeads
+    .filter((lead) => {
+      const q = searchQuery.trim().toLowerCase();
+      if (q) {
+        const matchesSearch =
+          lead.name.toLowerCase().includes(q) ||
+          lead.phone.toLowerCase().includes(q) ||
+          lead.status.toLowerCase().includes(q) ||
+          (lead.notes || '').toLowerCase().includes(q);
+        if (!matchesSearch) return false;
+      }
+
+      if (statusFilter !== 'All' && lead.status !== statusFilter) {
+        return false;
+      }
+
+      if (dateFilter !== 'all') {
+        const ms = getFollowUpMs(lead);
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const tomorrowStart = todayStart + 86400000;
+        const dayAfterTomorrowStart = tomorrowStart + 86400000;
+        const next7DaysEnd = todayStart + 7 * 86400000;
+
+        if (dateFilter === 'no_date') return ms === null;
+        if (ms === null) return false;
+        if (dateFilter === 'overdue') return ms < Date.now();
+        if (dateFilter === 'today') return ms >= todayStart && ms < tomorrowStart;
+        if (dateFilter === 'tomorrow') return ms >= tomorrowStart && ms < dayAfterTomorrowStart;
+        if (dateFilter === 'upcoming') return ms >= Date.now() && ms < next7DaysEnd;
+      }
+
+      return true;
+    })
+    .sort((a, b) => {
+      const aFollow = getFollowUpMs(a);
+      const bFollow = getFollowUpMs(b);
+      const aCreated = a.createdAt?.toMillis?.() || 0;
+      const bCreated = b.createdAt?.toMillis?.() || 0;
+
+      if (sortBy === 'followup_soonest') {
+        if (aFollow === null && bFollow === null) return bCreated - aCreated;
+        if (aFollow === null) return 1;
+        if (bFollow === null) return -1;
+        return aFollow - bFollow;
+      }
+      if (sortBy === 'followup_latest') {
+        if (aFollow === null && bFollow === null) return bCreated - aCreated;
+        if (aFollow === null) return 1;
+        if (bFollow === null) return -1;
+        return bFollow - aFollow;
+      }
+      if (sortBy === 'newest') return bCreated - aCreated;
+      if (sortBy === 'oldest') return aCreated - bCreated;
+      if (sortBy === 'status') return (a.status || '').localeCompare(b.status || '');
+      return (a.name || '').localeCompare(b.name || '');
+    });
 
   return (
     <div className="max-w-6xl mx-auto pb-12">
@@ -316,6 +455,70 @@ export default function TelecallerLeadsPage() {
             Add Lead
           </button>
         </div>
+      </div>
+
+      {/* Filter & Sort Bar */}
+      <div className="bg-card border border-border rounded-xl p-3.5 mb-6 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="text-xs sm:text-sm bg-background border border-border text-foreground px-3 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+            aria-label="Filter by status"
+          >
+            <option value="All">All Statuses</option>
+            <option value="Follow-up">Follow-up</option>
+            <option value="Meeting Scheduled">Meeting Scheduled</option>
+            <option value="Interested">Interested</option>
+            <option value="Pending Conversion">Pending Conversion</option>
+          </select>
+
+          <select
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value as any)}
+            className="text-xs sm:text-sm bg-background border border-border text-foreground px-3 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+            aria-label="Filter by follow-up date"
+          >
+            <option value="all">All Follow-up Dates</option>
+            <option value="overdue">Overdue / Missed</option>
+            <option value="today">Due Today</option>
+            <option value="tomorrow">Due Tomorrow</option>
+            <option value="upcoming">Next 7 Days</option>
+            <option value="no_date">No Date Set</option>
+          </select>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as any)}
+            className="text-xs sm:text-sm bg-background border border-border text-foreground px-3 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+            aria-label="Sort leads"
+          >
+            <option value="followup_soonest">Follow-up: Soonest First</option>
+            <option value="followup_latest">Follow-up: Latest First</option>
+            <option value="newest">Newest Added</option>
+            <option value="oldest">Oldest Added</option>
+            <option value="status">Status</option>
+            <option value="name">Name (A–Z)</option>
+          </select>
+
+          {(statusFilter !== 'All' || dateFilter !== 'all' || searchQuery.trim() !== '') && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('All');
+                setDateFilter('all');
+                setSearchQuery('');
+              }}
+              className="text-xs font-medium text-muted-foreground hover:text-foreground px-2.5 py-2 rounded-lg hover:bg-secondary transition-colors cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+
+        <span className="text-xs text-muted-foreground font-medium">
+          Showing {filteredLeads.length} of {activeLeads.length} leads
+        </span>
       </div>
 
       {loading ? (
@@ -370,11 +573,16 @@ export default function TelecallerLeadsPage() {
                       `}>
                         {lead.status}
                       </span>
-                      {(lead.status === 'Follow-up' || lead.status === 'Meeting Scheduled') && lead.followUpDate && (
-                        <span className="text-[11px] text-muted-foreground ml-1">
-                          {formatToDDMMYYYY(new Date(lead.followUpDate), true)}
-                        </span>
-                      )}
+                      {(lead.status === 'Follow-up' || lead.status === 'Meeting Scheduled') && lead.followUpDate && (() => {
+                        const fMs = getFollowUpMs(lead);
+                        const isOverdue = fMs !== null && fMs < Date.now();
+                        return (
+                          <span className={`text-[11px] ml-1 font-medium ${isOverdue ? 'text-red-500' : 'text-muted-foreground'}`}>
+                            {formatToDDMMYYYY(new Date(lead.followUpDate), true)}
+                            {isOverdue ? ' (Overdue)' : ''}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </td>
                   <td className="px-6 py-4 text-muted-foreground text-sm">
@@ -385,12 +593,19 @@ export default function TelecallerLeadsPage() {
                       {lead.status !== 'Converted' && lead.status !== 'Pending Conversion' && (
                         <>
                           <button
+                            onClick={() => openEditModal(lead)}
+                            className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-secondary rounded-md transition-colors cursor-pointer"
+                            title="Edit Follow-up & Details"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
                             onClick={() => {
                               setMeetingModalLead(lead);
                               setMeetingDate(lead.followUpDate || '');
                               setMeetingError('');
                             }}
-                            className="p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-md transition-colors"
+                            className="p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-md transition-colors cursor-pointer"
                             title="Change to Meeting Scheduled"
                           >
                             <Calendar className="w-4 h-4" />
@@ -698,6 +913,128 @@ export default function TelecallerLeadsPage() {
                   >
                     {isUpdatingMeeting && <Loader2 className="w-4 h-4 animate-spin" />}
                     Save Meeting
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Edit Lead & Follow-up Modal */}
+      <AnimatePresence>
+        {editingLead && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-background/80 backdrop-blur-sm"
+              onClick={() => !isSavingEdit && setEditingLead(null)}
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="bg-card border border-border shadow-xl rounded-2xl w-full max-w-md relative z-10 overflow-hidden"
+            >
+              <div className="flex justify-between items-center p-6 border-b border-border">
+                <h2 className="text-xl font-bold text-foreground">Edit Lead &amp; Follow-up</h2>
+                <button
+                  type="button"
+                  onClick={() => !isSavingEdit && setEditingLead(null)}
+                  className="p-2 hover:bg-secondary rounded-full transition-colors"
+                >
+                  <X className="w-5 h-5 text-muted-foreground" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveEdit} className="p-6 space-y-4">
+                {editError && (
+                  <div className="p-3 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded-lg text-sm font-medium border border-red-200 dark:border-red-900/50">
+                    {editError}
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium text-foreground">Lead Name <span className="text-red-500">*</span></label>
+                  <input
+                    type="text"
+                    required
+                    value={editForm.name}
+                    onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                    className="w-full bg-background border border-border rounded-lg py-2.5 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium text-foreground">Phone Number <span className="text-red-500">*</span></label>
+                  <input
+                    type="tel"
+                    required
+                    value={editForm.phone}
+                    onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                    className="w-full bg-background border border-border rounded-lg py-2.5 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium text-foreground">Status</label>
+                  <select
+                    value={editForm.status}
+                    onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+                    className="w-full bg-background border border-border rounded-lg py-2.5 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    <option value="Follow-up">Follow-up</option>
+                    <option value="Meeting Scheduled">Meeting Scheduled</option>
+                    <option value="Interested">Interested</option>
+                    <option value="Converted">Converted (Submit for Approval)</option>
+                  </select>
+                </div>
+
+                {(editForm.status === 'Follow-up' || editForm.status === 'Meeting Scheduled') && (
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-medium text-foreground">
+                      {editForm.status === 'Meeting Scheduled' ? 'Meeting Date & Time' : 'Follow-up Date & Time'} <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="datetime-local"
+                      min={getMinDateTimeLocal()}
+                      required
+                      value={editForm.followUpDate}
+                      onChange={(e) => setEditForm({ ...editForm, followUpDate: e.target.value })}
+                      className="w-full bg-background border border-border rounded-lg py-2.5 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium text-foreground">Call Notes</label>
+                  <textarea
+                    rows={3}
+                    value={editForm.notes}
+                    onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
+                    placeholder="Update follow-up notes..."
+                    className="w-full bg-background border border-border rounded-lg py-2.5 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    disabled={isSavingEdit}
+                    onClick={() => setEditingLead(null)}
+                    className="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingEdit}
+                    className="bg-foreground text-background hover:opacity-90 px-5 py-2 rounded-lg text-sm font-semibold transition-opacity flex items-center gap-2 disabled:opacity-60"
+                  >
+                    {isSavingEdit && <Loader2 className="w-4 h-4 animate-spin" />}
+                    Save Changes
                   </button>
                 </div>
               </form>
