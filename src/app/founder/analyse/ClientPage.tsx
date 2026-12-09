@@ -32,6 +32,14 @@ export default function AnalysePage() {
         snap.forEach(doc => {
           fetched.push({ id: doc.id, ...doc.data() } as Project);
         });
+        const toMs = (val: any): number => {
+          if (!val) return 0;
+          if (typeof val?.toDate === 'function') return val.toDate().getTime();
+          if (typeof val === 'number') return val;
+          const parsed = Date.parse(String(val));
+          return Number.isNaN(parsed) ? 0 : parsed;
+        };
+        fetched.sort((a, b) => (toMs(b.createdAt) || toMs(b.completedAt)) - (toMs(a.createdAt) || toMs(a.completedAt)));
         setProjects(fetched);
       } catch (err) {
         console.error(err);
@@ -42,7 +50,7 @@ export default function AnalysePage() {
     fetchProjects();
   }, []);
 
-  const [viewMode, setViewMode] = useState<'all' | 'active' | 'completed'>('completed');
+  const [viewMode, setViewMode] = useState<'all' | 'active' | 'completed'>('all');
   const [showCharts, setShowCharts] = useState(false);
   const handleClearAll = async () => {
     const ok = await showConfirm({
