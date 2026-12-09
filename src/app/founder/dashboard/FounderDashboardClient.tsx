@@ -28,6 +28,8 @@ interface AttendanceRecord {
   status: 'Present' | 'Late' | 'Absent';
   memberDocId?: string;
   updateRequested?: boolean;
+  signedOut?: boolean;
+  checkOutTime?: string;
 }
 
 export default function FounderDashboard() {
@@ -222,21 +224,30 @@ export default function FounderDashboard() {
           const defaultTask = memberRole.toLowerCase() === 'telecaller' ? 'Telecalling Follow-ups' : 'N/A';
           const task = data.task || (status !== 'Absent' ? defaultTask : 'Not marked yet');
           const description = data.description || '';
+          const signedOut = Boolean(data.checkOutTime);
+          const checkOutTime = data.checkOutTime ? String(data.checkOutTime) : undefined;
 
           if (processedEmails.has(normEmail)) {
             const idx = fetchedRecords.findIndex(r => r.email.toLowerCase() === normEmail);
-            if (idx >= 0 && fetchedRecords[idx].status === 'Absent' && status !== 'Absent') {
-              fetchedRecords[idx] = {
-                email: member?.email || rawEmail,
-                name: memberName,
-                role: memberRole,
-                task,
-                description,
-                timeString,
-                status,
-                memberDocId: member?.id,
-                updateRequested: Boolean(member?.updateRequested)
-              };
+            if (idx >= 0) {
+              if (fetchedRecords[idx].status === 'Absent' && status !== 'Absent') {
+                fetchedRecords[idx] = {
+                  email: member?.email || rawEmail,
+                  name: memberName,
+                  role: memberRole,
+                  task,
+                  description,
+                  timeString,
+                  status,
+                  memberDocId: member?.id,
+                  updateRequested: Boolean(member?.updateRequested),
+                  signedOut: signedOut || fetchedRecords[idx].signedOut,
+                  checkOutTime: checkOutTime || fetchedRecords[idx].checkOutTime
+                };
+              } else if (signedOut && !fetchedRecords[idx].signedOut) {
+                fetchedRecords[idx].signedOut = true;
+                fetchedRecords[idx].checkOutTime = checkOutTime;
+              }
             }
             return;
           }
@@ -250,7 +261,9 @@ export default function FounderDashboard() {
             timeString,
             status,
             memberDocId: member?.id,
-            updateRequested: Boolean(member?.updateRequested)
+            updateRequested: Boolean(member?.updateRequested),
+            signedOut,
+            checkOutTime
           });
           processedEmails.add(normEmail);
         });
@@ -617,6 +630,7 @@ export default function FounderDashboard() {
             ) : (
               teamMembers.map((member, i) => {
                 const statusColor = 
+                  member.signedOut ? 'bg-blue-500' :
                   member.status === 'Present' ? 'bg-green-500' : 
                   member.status === 'Late' ? 'bg-yellow-500' : 'bg-red-500';
                 const roleLower = (member.role || '').toLowerCase();
@@ -661,11 +675,12 @@ export default function FounderDashboard() {
                     <div className="text-right flex flex-col items-end gap-1 shrink-0">
                       <div className={cn(
                         "text-xs font-semibold px-2.5 py-0.5 rounded-full inline-block border",
+                        member.signedOut ? 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800' :
                         member.status === 'Present' ? 'bg-green-100 text-green-700 border-green-200 dark:bg-green-950/40 dark:text-green-300 dark:border-green-800' :
                         member.status === 'Late' ? 'bg-yellow-100 text-yellow-800 border-yellow-200 dark:bg-yellow-950/40 dark:text-yellow-300 dark:border-yellow-800' :
                         'bg-red-100 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800'
                       )}>
-                        {member.status}
+                        {member.signedOut ? 'Signed Out' : member.status}
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-mono text-muted-foreground">{member.timeString}</span>
