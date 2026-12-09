@@ -21,7 +21,7 @@ export default function AnalysePage() {
   const { showAlert, showConfirm } = useModal();
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<'All Time' | 'Today' | 'This Week' | 'This Month'>('All Time');
+  const [filter, setFilter] = useState<'All Time' | 'Current Month' | 'Last Month' | 'Today' | 'This Week'>('All Time');
 
   useEffect(() => {
     const fetchProjects = async () => {
@@ -129,35 +129,40 @@ export default function AnalysePage() {
     };
   });
 
-  // Filter completed projects based on selection
-  const filteredCompleted = completedProjects.filter(p => {
-    if (filter === 'All Time' || !p.completedAt) return true;
-    
-    const projectDate = new Date(p.completedAt);
+  const toProjectMs = (val: any): number | null => {
+    if (!val) return null;
+    if (typeof val?.toDate === 'function') return val.toDate().getTime();
+    if (typeof val === 'number') return val;
+    const parsed = Date.parse(String(val));
+    return Number.isNaN(parsed) ? null : parsed;
+  };
+
+  const applyTimeFilter = (list: Project[]) => {
+    if (filter === 'All Time') return list;
     const now = new Date();
-    
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const weekStart = new Date(now);
-    weekStart.setDate(now.getDate() - now.getDay()); // Sunday start week
-    weekStart.setHours(0, 0, 0, 0);
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    
-    if (filter === 'Today') {
-      return projectDate >= todayStart;
-    }
-    if (filter === 'This Week') {
-      return projectDate >= weekStart;
-    }
-    if (filter === 'This Month') {
-      return projectDate >= monthStart;
-    }
-    return true;
-  });
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const weekStartDate = new Date(now);
+    weekStartDate.setDate(now.getDate() - now.getDay());
+    weekStartDate.setHours(0, 0, 0, 0);
+    const weekStart = weekStartDate.getTime();
+    const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const prevMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
+
+    return list.filter(p => {
+      const rawDate = viewMode === 'completed' ? (p.completedAt ?? p.createdAt) : (p.createdAt ?? p.completedAt);
+      const ms = toProjectMs(rawDate);
+      if (ms === null) return false;
+      if (filter === 'Today') return ms >= todayStart;
+      if (filter === 'This Week') return ms >= weekStart;
+      if (filter === 'Current Month') return ms >= currentMonthStart;
+      if (filter === 'Last Month') return ms >= prevMonthStart && ms < currentMonthStart;
+      return true;
+    });
+  };
 
   const getDisplayedProjects = () => {
-    if (viewMode === 'all') return projects;
-    if (viewMode === 'active') return activeProjects;
-    return filteredCompleted;
+    const base = viewMode === 'all' ? projects : viewMode === 'active' ? activeProjects : completedProjects;
+    return applyTimeFilter(base);
   };
 
   const displayedProjects = getDisplayedProjects();
@@ -289,18 +294,18 @@ export default function AnalysePage() {
               <option value="status">Status</option>
             </select>
 
-            {viewMode === 'completed' && (
-              <select 
-                value={filter}
-                onChange={(e) => setFilter(e.target.value as any)}
-                className="text-sm bg-background border border-border text-foreground px-4 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 cursor-pointer shadow-sm"
-              >
-                <option value="All Time">All Time</option>
-                <option value="Today">Today</option>
-                <option value="This Week">This Week</option>
-                <option value="This Month">This Month</option>
-              </select>
-            )}
+            <select 
+              value={filter}
+              onChange={(e) => setFilter(e.target.value as any)}
+              className="text-sm bg-background border border-border text-foreground px-4 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 cursor-pointer shadow-sm"
+              aria-label="Filter projects by time"
+            >
+              <option value="All Time">All Time</option>
+              <option value="Current Month">Current Month</option>
+              <option value="Last Month">Last Month</option>
+              <option value="Today">Today</option>
+              <option value="This Week">This Week</option>
+            </select>
           </div>
         </div>
         
