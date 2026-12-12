@@ -444,7 +444,11 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
     pdf.text('Address:', 148, footerY);
     pdf.text('B70 C COLONY POLLACHI.', 148, footerY + 4.5);
 
-    pdf.save(`${inv.invoiceNumber}.pdf`);
+    const safeClientName = (inv.clientName || 'Client')
+      .trim()
+      .replace(/[\\/:*?"<>|]+/g, '')
+      .replace(/\s+/g, ' ');
+    pdf.save(`${safeClientName} - ${inv.invoiceNumber}.pdf`);
   };
 
   const handleSaveAndDownloadInvoice = async (e: React.FormEvent) => {
@@ -805,14 +809,14 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
 
               <div>
                 <label className="block text-xs font-semibold text-foreground mb-1">
-                  Discount (₹)
+                  Extra Discount (₹)
                 </label>
                 <input
                   type="number"
                   min={0}
                   value={discountAmount}
                   onChange={(e) => setDiscountAmount(e.target.value)}
-                  placeholder="Optional discount (e.g. 1000)"
+                  placeholder="Optional extra discount (e.g. 1000)"
                   className="w-full bg-background border border-border rounded-lg px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
