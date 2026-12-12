@@ -77,6 +77,7 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
   // Client details for generating invoice PDF / saving
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('');
+  const [discountAmount, setDiscountAmount] = useState('');
   const [invoiceNotes, setInvoiceNotes] = useState('');
   const [savingInvoice, setSavingInvoice] = useState(false);
 
@@ -190,9 +191,12 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
     return [...catalogSelected, ...customItems];
   }, [pricingItems, selectedQty, customItems]);
 
-  const totalCost = useMemo(() => {
+  const subtotalCost = useMemo(() => {
     return selectedLineItems.reduce((sum, item) => sum + item.price * item.qty, 0);
   }, [selectedLineItems]);
+
+  const parsedDiscount = Math.max(0, Number(discountAmount) || 0);
+  const totalCost = Math.max(0, subtotalCost - parsedDiscount);
 
   const handleAddCustomItem = () => {
     const priceNum = Number(customPrice);
@@ -295,43 +299,138 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
     totalAmount: number;
     dateStr?: string;
   }) => {
-    const pdf = new jsPDF();
-    pdf.setFontSize(20);
-    pdf.text('FLYGGO INVOICE', 14, 22);
-    pdf.setFontSize(10);
-    pdf.setTextColor(100);
-    pdf.text(`Invoice #: ${inv.invoiceNumber}`, 14, 30);
-    pdf.text(`Date: ${inv.dateStr || new Date().toLocaleDateString('en-IN')}`, 14, 36);
+    const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const pageW = pdf.internal.pageSize.getWidth();
+    const pageH = pdf.internal.pageSize.getHeight();
 
-    pdf.setTextColor(20);
-    pdf.setFontSize(11);
-    pdf.text(`Billed To: ${inv.clientName}`, 14, 48);
+    // Split outer frame: peach top half (#EED4BE) + charcoal bottom half (#1A1A1A)
+    pdf.setFillColor(238, 212, 190);
+    pdf.rect(0, 0, pageW, pageH / 2, 'F');
+    pdf.setFillColor(26, 26, 26);
+    pdf.rect(0, pageH / 2, pageW, pageH / 2, 'F');
+
+    // Inner cream card (#FAF8F5)
+    pdf.setFillColor(250, 248, 245);
+    pdf.rect(9, 9, pageW - 18, pageH - 18, 'F');
+
+    // Header: FLYGGO (left) + INVOICE (right)
+    pdf.setTextColor(43, 43, 43);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(13);
+    pdf.text('FLYGGO', 20, 30);
+
+    pdf.setFontSize(30);
+    pdf.text('INVOICE', pageW - 20, 36, { align: 'right' });
+
+    // Invoice To
+    pdf.setFontSize(10.5);
+    pdf.setFont('helvetica', 'bold');
+    pdf.text(`INVOICE TO:  ${inv.clientName}`, 20, 62);
     if (inv.clientPhone) {
-      pdf.text(`Phone: ${inv.clientPhone}`, 14, 54);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      pdf.setTextColor(90, 90, 90);
+      pdf.text(`Phone: ${inv.clientPhone}`, 20, 68);
     }
+
+    const subtotal = inv.items.reduce((sum, item) => sum + item.price * item.qty, 0);
+    const discount = Math.max(0, subtotal - inv.totalAmount);
 
     autoTable(pdf, {
-      startY: inv.clientPhone ? 62 : 56,
-      head: [['Item', 'Category', 'Qty', 'Unit Price (INR)', 'Amount (INR)']],
-      body: inv.items.map((item) => [
+      startY: inv.clientPhone ? 78 : 74,
+      margin: { left: 20, right: 20 },
+      theme: 'plain',
+      head: [['NO', 'ITEM DESCRIPTIONS', 'PRICE', 'QTY', 'TOTAL']],
+      body: inv.items.map((item, idx) => [
+        String(idx + 1).padStart(2, '0'),
         item.name,
-        item.category || '-',
+        `${Number(item.price).toLocaleString('en-IN')}/-`,
         String(item.qty),
-        item.price.toLocaleString('en-IN'),
-        (item.price * item.qty).toLocaleString('en-IN')
+        `${Number(item.price * item.qty).toLocaleString('en-IN')}/-`
       ]),
-      foot: [['', '', '', 'Total', `Rs. ${inv.totalAmount.toLocaleString('en-IN')}`]],
-      styles: { fontSize: 10 },
-      headStyles: { fillColor: [15, 23, 42] },
-      footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' }
+      styles: {
+        font: 'helvetica',
+        fontSize: 9.5,
+        textColor: [60, 60, 60],
+        cellPadding: { top: 5, bottom: 5, left: 2, right: 2 },
+        valign: 'top'
+      },
+      headStyles: {
+        fontStyle: 'bold',
+        fontSize: 9.5,
+        textColor: [43, 43, 43],
+        cellPadding: { top: 4, bottom: 4, left: 2, right: 2 }
+      },
+      columnStyles: {
+        0: { cellWidth: 16, halign: 'left' },
+        1: { cellWidth: 74, halign: 'left' },
+        2: { cellWidth: 28, halign: 'center' },
+        3: { cellWidth: 20, halign: 'center' },
+        4: { cellWidth: 32, halign: 'right' }
+      },
+      didDrawCell: (data) => {
+        if (data.section === 'head' && data.column.index === 0) {
+          pdf.setDrawColor(43, 43, 43);
+          pdf.setLineWidth(0.45);
+          pdf.line(20, data.cell.y + data.cell.height, pageW - 20, data.cell.y + data.cell.height);
+        }
+      }
     });
 
-    if (inv.notes) {
-      const finalY = (pdf as any).lastAutoTable?.finalY || 120;
-      pdf.setFontSize(9);
-      pdf.setTextColor(80);
-      pdf.text(`Notes: ${inv.notes}`, 14, finalY + 12);
+    const tableEndY = ((pdf as any).lastAutoTable?.finalY || 140) + 2;
+    pdf.setDrawColor(43, 43, 43);
+    pdf.setLineWidth(0.45);
+    pdf.line(20, tableEndY, pageW - 20, tableEndY);
+
+    // Subtotal / Discount / Total block
+    let totalsY = tableEndY + 11;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(10);
+    pdf.setTextColor(43, 43, 43);
+
+    pdf.text('SUBTOTAL', 115, totalsY);
+    pdf.text(`${subtotal.toLocaleString('en-IN')}/-`, pageW - 20, totalsY, { align: 'right' });
+
+    if (discount > 0) {
+      totalsY += 9;
+      pdf.text('DISCOUNT', 115, totalsY);
+      pdf.text(`${discount.toLocaleString('en-IN')}/-`, pageW - 20, totalsY, { align: 'right' });
     }
+
+    totalsY += 9;
+    pdf.text('TOTAL', 115, totalsY);
+    pdf.text(`${inv.totalAmount.toLocaleString('en-IN')}/-`, pageW - 20, totalsY, { align: 'right' });
+
+    if (inv.notes) {
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(95, 95, 95);
+      pdf.text(`Notes: ${inv.notes}`, 20, totalsY + 12, { maxWidth: pageW - 40 });
+    }
+
+    // Footer divider & 4-column Flyggo contact info
+    const footerLineY = pageH - 42;
+    pdf.setDrawColor(80, 80, 80);
+    pdf.setLineWidth(0.35);
+    pdf.line(20, footerLineY, pageW - 20, footerLineY);
+
+    const footerY = footerLineY + 10;
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(43, 43, 43);
+    pdf.setFont('helvetica', 'bold');
+    pdf.text('Contact:', 20, footerY);
+    pdf.text('9363190227', 20, footerY + 4.5);
+
+    pdf.setFont('helvetica', 'normal');
+    pdf.setTextColor(80, 80, 80);
+    pdf.text('Website:', 58, footerY);
+    pdf.text('www.flyggo.com', 58, footerY + 4.5);
+
+    pdf.text('Email:', 105, footerY);
+    pdf.text('sales@flyggo.com', 105, footerY + 4.5);
+
+    pdf.text('Address:', 148, footerY);
+    pdf.text('B70 C COLONY POLLACHI.', 148, footerY + 4.5);
 
     pdf.save(`${inv.invoiceNumber}.pdf`);
   };
@@ -381,6 +480,7 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
 
       setClientName('');
       setClientPhone('');
+      setDiscountAmount('');
       setInvoiceNotes('');
       setSelectedQty({});
       setCustomItems([]);
@@ -687,6 +787,20 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
                   value={clientPhone}
                   onChange={(e) => setClientPhone(e.target.value)}
                   placeholder="Optional phone number"
+                  className="w-full bg-background border border-border rounded-lg px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">
+                  Discount (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={discountAmount}
+                  onChange={(e) => setDiscountAmount(e.target.value)}
+                  placeholder="Optional discount (e.g. 1000)"
                   className="w-full bg-background border border-border rounded-lg px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
