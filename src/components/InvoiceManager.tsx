@@ -12,8 +12,7 @@ import {
   doc,
   serverTimestamp,
   query,
-  orderBy,
-  where
+  orderBy
 } from 'firebase/firestore';
 import {
   Receipt,
@@ -24,7 +23,6 @@ import {
   Download,
   Loader2,
   X,
-  FileText,
   IndianRupee
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -48,25 +46,11 @@ interface InvoiceLineItem {
   qty: number;
 }
 
-interface SavedInvoice {
-  id: string;
-  invoiceNumber: string;
-  clientName: string;
-  clientPhone?: string;
-  notes?: string;
-  items: InvoiceLineItem[];
-  totalAmount: number;
-  createdBy: string;
-  createdAt?: any;
-}
-
 export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
   const { showAlert, showConfirm } = useModal();
   const [user, setUser] = useState<User | null>(null);
   const [pricingItems, setPricingItems] = useState<PricingItem[]>([]);
-  const [savedInvoices, setSavedInvoices] = useState<SavedInvoice[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'calculator' | 'saved'>('calculator');
 
   // Calculator selection: itemId -> qty
   const [selectedQty, setSelectedQty] = useState<Record<string, number>>({});
@@ -94,16 +78,13 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
 
   useEffect(() => {
     let unsubItems: (() => void) | undefined;
-    let unsubInvoices: (() => void) | undefined;
 
     const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       if (unsubItems) unsubItems();
-      if (unsubInvoices) unsubInvoices();
 
       if (!currentUser) {
         setPricingItems([]);
-        setSavedInvoices([]);
         setLoading(false);
         return;
       }
@@ -123,35 +104,11 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
           setLoading(false);
         }
       );
-
-      const invQuery = isFounder
-        ? query(collection(db, 'invoices'))
-        : query(collection(db, 'invoices'), where('createdBy', '==', (currentUser.email || '').toLowerCase()));
-
-      unsubInvoices = onSnapshot(
-        invQuery,
-        (snapshot) => {
-          const list: SavedInvoice[] = [];
-          snapshot.forEach((d) => {
-            list.push({ id: d.id, ...d.data() } as SavedInvoice);
-          });
-          list.sort((a, b) => {
-            const aMs = a.createdAt?.toMillis?.() || (typeof a.createdAt === 'number' ? a.createdAt : 0);
-            const bMs = b.createdAt?.toMillis?.() || (typeof b.createdAt === 'number' ? b.createdAt : 0);
-            return bMs - aMs;
-          });
-          setSavedInvoices(list);
-        },
-        (err) => {
-          console.warn('invoices snapshot error:', err);
-        }
-      );
     });
 
     return () => {
       unsubAuth();
       if (unsubItems) unsubItems();
-      if (unsubInvoices) unsubInvoices();
     };
   }, [isFounder]);
 
@@ -448,10 +405,10 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
       .trim()
       .replace(/[\\/:*?"<>|]+/g, '')
       .replace(/\s+/g, ' ');
-    pdf.save(`${safeClientName} - ${inv.invoiceNumber}.pdf`);
+    pdf.save(`${safeClientName} invoice.pdf`);
   };
 
-  const handleSaveAndDownloadInvoice = async (e: React.FormEvent) => {
+  const handleDownloadInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user?.email || selectedLineItems.length === 0) {
       await showAlert({
@@ -472,21 +429,8 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
 
     setSavingInvoice(true);
     try {
-      const invoiceNumber = `INV-${Date.now().toString().slice(-6)}`;
-      await addDoc(collection(db, 'invoices'), {
-        invoiceNumber,
-        clientName: clientName.trim(),
-        clientPhone: clientPhone.trim(),
-        notes: invoiceNotes.trim(),
-        items: selectedLineItems,
-        totalAmount: totalCost,
-        createdBy: user.email.trim().toLowerCase(),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
-
       downloadInvoicePdf({
-        invoiceNumber,
+        invoiceNumber: '',
         clientName: clientName.trim(),
         clientPhone: clientPhone.trim(),
         notes: invoiceNotes.trim(),
@@ -500,35 +444,15 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
       setInvoiceNotes('');
       setSelectedQty({});
       setCustomItems([]);
-      await showAlert({
-        title: 'Invoice Created',
-        message: `Invoice ${invoiceNumber} saved and downloaded.`,
-        type: 'success'
-      });
     } catch (err) {
-      console.error('Error creating invoice:', err);
+      console.error('Error generating invoice PDF:', err);
       await showAlert({
-        title: 'Save Failed',
-        message: 'Could not save invoice. Please try again.',
+        title: 'Download Failed',
+        message: 'Could not generate invoice PDF. Please try again.',
         type: 'error'
       });
     } finally {
       setSavingInvoice(false);
-    }
-  };
-
-  const handleDeleteInvoice = async (inv: SavedInvoice) => {
-    const ok = await showConfirm({
-      title: 'Delete Invoice',
-      message: `Delete invoice ${inv.invoiceNumber} for ${inv.clientName}?`,
-      confirmText: 'Delete',
-      isDestructive: true
-    });
-    if (!ok) return;
-    try {
-      await deleteDoc(doc(db, 'invoices', inv.id));
-    } catch (err) {
-      console.error('Error deleting invoice:', err);
     }
   };
 
@@ -556,31 +480,6 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="inline-flex bg-secondary/60 p-1 rounded-xl border border-border">
-            <button
-              type="button"
-              onClick={() => setActiveTab('calculator')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === 'calculator'
-                  ? 'bg-background text-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Cost Calculator
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('saved')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                activeTab === 'saved'
-                  ? 'bg-background text-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Saved Invoices ({savedInvoices.length})
-            </button>
-          </div>
-
           {isFounder && (
             <button
               type="button"
@@ -594,8 +493,7 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
         </div>
       </div>
 
-      {activeTab === 'calculator' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: Pricing Catalog Checklist */}
           <div className="lg:col-span-7 bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
             <div className="px-5 py-4 border-b border-border bg-secondary/30 flex items-center justify-between">
@@ -779,7 +677,7 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
               </div>
             )}
 
-            <form onSubmit={handleSaveAndDownloadInvoice} className="space-y-3.5">
+            <form onSubmit={handleDownloadInvoice} className="space-y-3.5">
               <div>
                 <label className="block text-xs font-semibold text-foreground mb-1">
                   Client Name <span className="text-red-500">*</span>
@@ -840,86 +738,11 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
                 className="w-full py-2.5 px-4 rounded-xl bg-foreground text-background font-bold text-sm hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2 transition-opacity cursor-pointer"
               >
                 {savingInvoice ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                Save &amp; Download Invoice PDF
+                Download Invoice PDF
               </button>
             </form>
           </div>
         </div>
-      ) : (
-        <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
-          {savedInvoices.length === 0 ? (
-            <div className="p-12 text-center text-muted-foreground text-sm">
-              <FileText className="w-10 h-10 mx-auto mb-3 opacity-20" />
-              No saved invoices yet.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-secondary/40 border-b border-border text-xs uppercase text-muted-foreground">
-                  <tr>
-                    <th className="px-5 py-3.5">Invoice #</th>
-                    <th className="px-5 py-3.5">Client</th>
-                    <th className="px-5 py-3.5">Items</th>
-                    <th className="px-5 py-3.5">Total</th>
-                    <th className="px-5 py-3.5">Created By</th>
-                    <th className="px-5 py-3.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {savedInvoices.map((inv) => (
-                    <tr key={inv.id} className="hover:bg-secondary/20">
-                      <td className="px-5 py-3.5 font-mono font-semibold text-xs">{inv.invoiceNumber}</td>
-                      <td className="px-5 py-3.5">
-                        <div className="font-semibold text-foreground">{inv.clientName}</div>
-                        {inv.clientPhone && <div className="text-xs text-muted-foreground">{inv.clientPhone}</div>}
-                      </td>
-                      <td className="px-5 py-3.5 text-xs text-muted-foreground">
-                        {inv.items?.map((i) => `${i.name} (×${i.qty})`).join(', ')}
-                      </td>
-                      <td className="px-5 py-3.5 font-bold text-foreground">
-                        ₹ {Number(inv.totalAmount || 0).toLocaleString('en-IN')}
-                      </td>
-                      <td className="px-5 py-3.5 text-xs text-muted-foreground">{inv.createdBy}</td>
-                      <td className="px-5 py-3.5 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              downloadInvoicePdf({
-                                invoiceNumber: inv.invoiceNumber,
-                                clientName: inv.clientName,
-                                clientPhone: inv.clientPhone,
-                                notes: inv.notes,
-                                items: inv.items || [],
-                                totalAmount: inv.totalAmount || 0,
-                                dateStr: inv.createdAt?.toDate
-                                  ? inv.createdAt.toDate().toLocaleDateString('en-IN')
-                                  : undefined
-                              })
-                            }
-                            className="p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 rounded-md cursor-pointer"
-                            title="Download PDF"
-                          >
-                            <Download className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteInvoice(inv)}
-                            className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-md cursor-pointer"
-                            title="Delete Invoice"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Founder Add/Edit Pricing Item Modal */}
       <AnimatePresence>
