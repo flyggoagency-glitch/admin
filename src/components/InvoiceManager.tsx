@@ -499,7 +499,7 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
                   : 'No items available.'}
               </div>
             ) : (
-              <div className="divide-y divide-border">
+              <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {pricingItems.map((item) => {
                   const qty = selectedQty[item.id] || 0;
                   const isChecked = qty > 0;
@@ -507,71 +507,84 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
                     <div
                       key={item.id}
                       onClick={() => toggleItem(item.id)}
-                      className={`p-4 flex items-center justify-between gap-4 transition-colors cursor-pointer ${
-                        isChecked ? 'bg-primary/5' : 'hover:bg-secondary/20'
+                      className={`p-4 rounded-xl border flex flex-col justify-between gap-4 min-h-[170px] transition-all cursor-pointer ${
+                        isChecked
+                          ? 'bg-primary/5 border-foreground/60 shadow-sm'
+                          : 'bg-background border-border hover:border-foreground/30 hover:bg-secondary/20'
                       }`}
                     >
-                      <div className="flex items-start gap-3 min-w-0 flex-1">
-                        <div
-                          className={`w-5 h-5 rounded border-2 flex items-center justify-center mt-0.5 shrink-0 transition-colors ${
-                            isChecked
-                              ? 'bg-foreground border-foreground text-background'
-                              : 'border-muted-foreground/40 bg-background'
-                          }`}
-                        >
-                          {isChecked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-semibold text-sm text-foreground">{item.name}</span>
+                      <div className="space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <div
+                              className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                isChecked
+                                  ? 'bg-foreground border-foreground text-background'
+                                  : 'border-muted-foreground/40 bg-background'
+                              }`}
+                            >
+                              {isChecked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                            </div>
                             {item.category && (
                               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-secondary text-muted-foreground">
                                 {item.category}
                               </span>
                             )}
                           </div>
+
+                          {isFounder && (
+                            <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                onClick={() => openEditItemModal(item)}
+                                className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-secondary rounded-md transition-colors cursor-pointer"
+                                title="Edit Pricing Item"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeletePricingItem(item)}
+                                className="p-1.5 text-muted-foreground hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-md transition-colors cursor-pointer"
+                                title="Delete Pricing Item"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div>
+                          <div className="font-bold text-sm text-foreground">{item.name}</div>
                           {item.description && (
-                            <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
+                            <p className="text-xs text-muted-foreground mt-1 whitespace-pre-wrap break-words line-clamp-4">
                               {item.description}
                             </p>
                           )}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
-                        {isChecked && (
-                          <input
-                            type="number"
-                            min={1}
-                            value={qty}
-                            onChange={(e) => updateItemQty(item.id, Number(e.target.value))}
-                            className="w-14 bg-background border border-border rounded-lg px-2 py-1 text-xs text-center font-semibold"
-                            title="Quantity"
-                          />
-                        )}
-                        <span className="text-sm font-bold text-foreground min-w-[80px] text-right">
+                      <div
+                        className="pt-3 border-t border-border/60 flex items-center justify-between gap-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span className="text-base font-bold text-foreground">
                           ₹ {Number(item.price).toLocaleString('en-IN')}
                         </span>
-
-                        {isFounder && (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => openEditItemModal(item)}
-                              className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-secondary rounded-md transition-colors cursor-pointer"
-                              title="Edit Pricing Item"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeletePricingItem(item)}
-                              className="p-1.5 text-muted-foreground hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-md transition-colors cursor-pointer"
-                              title="Delete Pricing Item"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                        {isChecked ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[11px] text-muted-foreground">Qty</span>
+                            <input
+                              type="number"
+                              min={1}
+                              value={qty}
+                              onChange={(e) => updateItemQty(item.id, Number(e.target.value))}
+                              className="w-14 bg-background border border-border rounded-lg px-2 py-1 text-xs text-center font-semibold"
+                              title="Quantity"
+                            />
                           </div>
+                        ) : (
+                          <span className="text-[11px] font-medium text-muted-foreground">Click to select</span>
                         )}
                       </div>
                     </div>
