@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LayoutDashboard, Users, FolderKanban, Settings, LogOut, Calendar, MessageSquare, History, BarChart2, ClipboardList, Wallet, ChevronDown, ChevronRight, Lock, PhoneCall } from 'lucide-react';
+import { LayoutDashboard, Users, FolderKanban, Settings, LogOut, Calendar, MessageSquare, History, BarChart2, ClipboardList, Wallet, ChevronDown, ChevronRight, Lock, PhoneCall, Receipt } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged, User, signOut } from 'firebase/auth';
@@ -32,6 +32,7 @@ const navItems: NavItem[] = [
   { name: 'Projects', href: '/founder/projects', icon: FolderKanban },
   { name: 'Calendar', href: '/founder/calendar', icon: Calendar },
   { name: 'History', href: '/founder/history', icon: History },
+  { name: 'Invoice', href: '/founder/invoice', icon: Receipt },
   { name: 'Analyse', href: '/founder/analyse', icon: BarChart2 },
   { name: 'Team Chat', href: '/founder/chat', icon: MessageSquare, showBadge: true },
     { 

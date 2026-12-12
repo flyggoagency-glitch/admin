@@ -13,7 +13,8 @@ import {
   LogOut,
   X,
   AlertCircle,
-  Clock
+  Clock,
+  Receipt
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useEffect, useState, useRef } from 'react';
@@ -78,6 +79,7 @@ export function TelecallerSidebar() {
     { name: 'Attendance', href: '/telecaller/attendance', icon: CalendarCheck },
     { name: 'Calendar', href: '/telecaller/calendar', icon: CalendarDays },
     { name: 'History', href: '/telecaller/history', icon: History },
+    { name: 'Invoice', href: '/telecaller/invoice', icon: Receipt },
     { name: 'Team Chat', href: '/telecaller/chat', icon: MessageSquareText, showBadge: true },
     { name: 'Settings', href: '/telecaller/settings', icon: Settings },
   ];

@@ -157,6 +157,29 @@ rules_version = '2';
 //   - isHoliday: bool (required)
 //   - date: string (required, 1..30)
 //
+// Collection: invoice_items
+// Document ID: {itemId} (auto-generated)
+// Fields:
+//   - name: string (required, 1..200)
+//   - price: number (required, >= 0)
+//   - category: string (optional, max 100)
+//   - description: string (optional, max 1000)
+//   - createdAt: timestamp|number (optional)
+//   - updatedAt: timestamp|number (optional)
+//
+// Collection: invoices
+// Document ID: {invoiceId} (auto-generated)
+// Fields:
+//   - clientName: string (required, 1..150)
+//   - totalAmount: number (required, >= 0)
+//   - items: list (required, max 100 items)
+//   - createdBy: string (required, 1..150)
+//   - clientPhone: string (optional, max 50)
+//   - notes: string (optional, max 2000)
+//   - invoiceNumber: string (optional, max 100)
+//   - createdAt: timestamp|number (optional)
+//   - updatedAt: timestamp|number (optional)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -470,6 +493,34 @@ service cloud.firestore {
              data.date is string && data.date.size() >= 1 && data.date.size() <= 30;
     }
 
+    function isValidInvoiceItem(data) {
+      return hasRequiredFields(['name', 'price']) &&
+             hasOnlyAllowedFields(['name', 'price', 'category', 'description', 'createdAt', 'updatedAt']) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+             data.price is number && data.price >= 0 &&
+             isValidOptionalString('category', 0, 100) &&
+             isValidOptionalString('description', 0, 1000) &&
+             isValidOptionalTimestampOrNumber('createdAt') &&
+             isValidOptionalTimestampOrNumber('updatedAt');
+    }
+
+    function isValidInvoice(data) {
+      return hasRequiredFields(['clientName', 'totalAmount', 'items', 'createdBy']) &&
+             hasOnlyAllowedFields([
+               'clientName', 'totalAmount', 'items', 'createdBy',
+               'clientPhone', 'notes', 'invoiceNumber', 'createdAt', 'updatedAt'
+             ]) &&
+             data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 150 &&
+             data.totalAmount is number && data.totalAmount >= 0 &&
+             isValidList(data.items, 100) &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 150 &&
+             isValidOptionalString('clientPhone', 0, 50) &&
+             isValidOptionalString('notes', 0, 2000) &&
+             isValidOptionalString('invoiceNumber', 0, 100) &&
+             isValidOptionalTimestampOrNumber('createdAt') &&
+             isValidOptionalTimestampOrNumber('updatedAt');
+    }
+
     // ===============================================================
     // Collection Group Rules
     // ===============================================================
@@ -631,6 +682,30 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow create, update: if isFounder() && isValidHoliday(request.resource.data);
       allow delete: if isFounder();
+    }
+
+    match /invoice_items/{itemId} {
+      allow read: if isAuthenticated();
+      allow create: if isFounder() && isValidInvoiceItem(request.resource.data);
+      allow update: if isFounder() &&
+                       isValidInvoiceItem(request.resource.data) &&
+                       (!('createdAt' in resource.data) || areImmutableFieldsUnchanged(['createdAt']));
+      allow delete: if isFounder();
+    }
+
+    match /invoices/{invoiceId} {
+      allow read: if isFounder() ||
+                     (isAuthenticated() && request.auth.token.email != null && resource.data.createdBy == request.auth.token.email.lower()) ||
+                     (isAuthenticated() && request.auth.token.email != null && resource.data.createdBy == request.auth.token.email);
+      allow create: if isAuthenticated() &&
+                       isValidInvoice(request.resource.data) &&
+                       (isFounder() ||
+                        (request.auth.token.email != null && request.resource.data.createdBy.lower() == request.auth.token.email.lower()));
+      allow update: if isFounder() &&
+                       isValidInvoice(request.resource.data) &&
+                       (!('createdAt' in resource.data) || areImmutableFieldsUnchanged(['createdAt']));
+      allow delete: if isFounder() ||
+                       (isAuthenticated() && request.auth.token.email != null && resource.data.createdBy.lower() == request.auth.token.email.lower());
     }
   }
 }
