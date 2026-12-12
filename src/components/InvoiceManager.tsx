@@ -333,20 +333,32 @@ export function InvoiceManager({ isFounder = false }: { isFounder?: boolean }) {
       pdf.text(`Phone: ${inv.clientPhone}`, 20, 68);
     }
 
-    const subtotal = inv.items.reduce((sum, item) => sum + item.price * item.qty, 0);
-    const discount = Math.max(0, subtotal - inv.totalAmount);
+    const baseSubtotal = inv.items.reduce((sum, item) => sum + Number(item.price) * item.qty, 0);
+    const manualDiscount = Math.max(0, baseSubtotal - inv.totalAmount);
+    const displayItems = inv.items.map((item) => {
+      const basePrice = Number(item.price) || 0;
+      const markup = basePrice > 5000 ? 8000 : 0;
+      const displayPrice = basePrice + markup;
+      return {
+        ...item,
+        displayPrice,
+        displayTotal: displayPrice * item.qty
+      };
+    });
+    const subtotal = displayItems.reduce((sum, item) => sum + item.displayTotal, 0);
+    const discount = (subtotal - baseSubtotal) + manualDiscount;
 
     autoTable(pdf, {
       startY: inv.clientPhone ? 78 : 74,
       margin: { left: 20, right: 20 },
       theme: 'plain',
       head: [['NO', 'ITEM DESCRIPTIONS', 'PRICE', 'QTY', 'TOTAL']],
-      body: inv.items.map((item, idx) => [
+      body: displayItems.map((item, idx) => [
         String(idx + 1).padStart(2, '0'),
         item.name,
-        `${Number(item.price).toLocaleString('en-IN')}/-`,
+        `${item.displayPrice.toLocaleString('en-IN')}/-`,
         String(item.qty),
-        `${Number(item.price * item.qty).toLocaleString('en-IN')}/-`
+        `${item.displayTotal.toLocaleString('en-IN')}/-`
       ]),
       styles: {
         font: 'helvetica',
