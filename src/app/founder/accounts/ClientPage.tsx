@@ -48,15 +48,15 @@ export default function AccountsGeneralPage() {
   const [entryType, setEntryType] = useState('credit');
   const [entryAmount, setEntryAmount] = useState('');
   const [entryDate, setEntryDate] = useState<string>(getTodayDateStr());
-  const [pendingProjects, setPendingProjects] = useState<{id: string, name: string, pending: number, total: number, advance: number, status?: string}[]>([]);
-  const [allProjects, setAllProjects] = useState<{id: string, name: string, pending: number, total: number, advance: number, status?: string}[]>([]);
+  const [pendingProjects, setPendingProjects] = useState<{id: string, name: string, pending: number, total: number, advance: number, status?: string, createdAt?: any}[]>([]);
+  const [allProjects, setAllProjects] = useState<{id: string, name: string, pending: number, total: number, advance: number, status?: string, createdAt?: any}[]>([]);
 
   const fetchPendingProjects = async () => {
     try {
       const q = query(collection(db, 'projects'));
       const querySnapshot = await getDocs(q);
-      const pending: {id: string, name: string, pending: number, total: number, advance: number, status?: string}[] = [];
-      const all: {id: string, name: string, pending: number, total: number, advance: number, status?: string}[] = [];
+      const pending: {id: string, name: string, pending: number, total: number, advance: number, status?: string, createdAt?: any}[] = [];
+      const all: {id: string, name: string, pending: number, total: number, advance: number, status?: string, createdAt?: any}[] = [];
       querySnapshot.forEach((docSnap) => {
         const data = docSnap.data();
         const advance = Number(data.advanceAmount) || 0;
@@ -68,7 +68,8 @@ export default function AccountsGeneralPage() {
           pending: restAmount, 
           total, 
           advance, 
-          status: data.status || 'Active' 
+          status: data.status || 'Active',
+          createdAt: data.createdAt
         };
         all.push(item);
         // Remain in pending until full payment is completed (even if project work is marked completed)
@@ -311,6 +312,36 @@ export default function AccountsGeneralPage() {
   const netBalance = monthCredit - monthDebit;
   const outstandingBalance = pendingProjects.reduce((acc, p) => acc + p.pending, 0);
 
+  const { presentMonthPending, presentMonthPendingCount, presentMonthNetBalance, expectedPresentMonthNetBalance } = useMemo(() => {
+    const now = new Date();
+    const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+    const toMs = (val: any): number | null => {
+      if (!val) return null;
+      if (typeof val?.toDate === 'function') return val.toDate().getTime();
+      if (typeof val === 'number') return val;
+      const parsed = Date.parse(String(val));
+      return Number.isNaN(parsed) ? null : parsed;
+    };
+
+    const monthPendingList = pendingProjects.filter((p) => {
+      const ms = toMs(p.createdAt);
+      return ms !== null && ms >= currentMonthStart;
+    });
+    const monthPending = monthPendingList.reduce((acc, p) => acc + p.pending, 0);
+
+    const monthNet = transactions
+      .filter((t) => t.createdAt >= currentMonthStart)
+      .reduce((acc, t) => acc + t.credit - t.debit, 0);
+
+    return {
+      presentMonthPending: monthPending,
+      presentMonthPendingCount: monthPendingList.length,
+      presentMonthNetBalance: monthNet,
+      expectedPresentMonthNetBalance: monthNet + monthPending
+    };
+  }, [pendingProjects, transactions]);
+
   const currentRunningBalance = useMemo(() => {
     return transactions.reduce((acc, t) => acc + t.credit - t.debit, 0);
   }, [transactions]);
@@ -400,7 +431,7 @@ export default function AccountsGeneralPage() {
             >
           <Plus className="w-4 h-4" /> Add Entry</button></div></div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="bg-emerald-50/50 border border-emerald-100 p-5 rounded-2xl shadow-sm">
           <p className="text-sm font-medium text-emerald-800 mb-1">Total Credit</p>
           <h3 className="text-2xl font-bold text-emerald-900 flex items-center gap-1">
@@ -421,6 +452,19 @@ export default function AccountsGeneralPage() {
             <IndianRupee className="w-5 h-5 opacity-70" />
             {netBalance.toLocaleString('en-IN')}
           </h3>
+          <p className="text-xs text-blue-700/80 mt-1 font-medium">
+            + Present Month Pending: ₹ {presentMonthPending.toLocaleString('en-IN')}
+          </p>
+        </div>
+        <div className="bg-indigo-50/60 border border-indigo-200 p-5 rounded-2xl shadow-sm">
+          <p className="text-sm font-medium text-indigo-800 mb-1">Expected Net (This Month)</p>
+          <h3 className="text-2xl font-bold text-indigo-900 flex items-center gap-1">
+            <IndianRupee className="w-5 h-5 opacity-70" />
+            {expectedPresentMonthNetBalance.toLocaleString('en-IN')}
+          </h3>
+          <p className="text-xs text-indigo-700/80 mt-1 font-medium">
+            Month Net: ₹ {presentMonthNetBalance.toLocaleString('en-IN')} + Pending: ₹ {presentMonthPending.toLocaleString('en-IN')}
+          </p>
         </div>
         <div className="bg-amber-50/50 border border-amber-200 p-5 rounded-2xl shadow-sm">
           <p className="text-sm font-medium text-amber-800 mb-1">Pending Receivables</p>
@@ -429,7 +473,7 @@ export default function AccountsGeneralPage() {
             {outstandingBalance.toLocaleString('en-IN')}
           </h3>
           <p className="text-xs text-amber-700/80 mt-1 font-medium">
-            {pendingProjects.length} pending {pendingProjects.length === 1 ? 'project' : 'projects'}
+            {pendingProjects.length} pending ({presentMonthPendingCount} this month: ₹ {presentMonthPending.toLocaleString('en-IN')})
           </p>
         </div>
       </div>
