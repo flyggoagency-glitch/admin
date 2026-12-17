@@ -19,6 +19,7 @@ interface TeamMember {
   dob?: string;
   phone?: string;
   profilePicUrl?: string;
+  empId?: string;
 }
 
 interface TeamGroup {
@@ -60,6 +61,7 @@ export default function TeamManagementPage() {
   const [newEmail, setNewEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState('Developer');
+  const [newEmpId, setNewEmpId] = useState('');
   const [creating, setCreating] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -71,7 +73,8 @@ export default function TeamManagementPage() {
     role: '',
     dob: '',
     phone: '',
-    profilePicUrl: ''
+    profilePicUrl: '',
+    empId: ''
   });
   const [updating, setUpdating] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -105,14 +108,38 @@ export default function TeamManagementPage() {
     }
   };
 
+  const generateRandomEmpId = (usedIds: Set<string>): string => {
+    let candidate = '';
+    do {
+      candidate = `EMP-${Math.floor(1000 + Math.random() * 9000)}`;
+    } while (usedIds.has(candidate));
+    usedIds.add(candidate);
+    return candidate;
+  };
+
   const fetchMembers = async () => {
     try {
       const q = query(collection(db, 'team_members'));
       const querySnapshot = await getDocs(q);
       const fetched: TeamMember[] = [];
-      querySnapshot.forEach((doc) => {
-        fetched.push({ id: doc.id, ...doc.data() } as TeamMember);
+      const usedEmpIds = new Set<string>();
+      querySnapshot.forEach((docSnap) => {
+        const data = docSnap.data();
+        if (data.empId) usedEmpIds.add(String(data.empId).trim());
+        fetched.push({ id: docSnap.id, ...data } as TeamMember);
       });
+
+      // Auto-assign random Emp ID to any existing team members without one
+      await Promise.all(
+        fetched.map(async (m) => {
+          if (!m.empId || !String(m.empId).trim()) {
+            const assigned = generateRandomEmpId(usedEmpIds);
+            m.empId = assigned;
+            await updateDoc(doc(db, 'team_members', m.id), { empId: assigned }).catch(() => {});
+          }
+        })
+      );
+
       setMembers(fetched);
       const teamsSnap = await getDocs(collection(db, 'teams')).catch(() => null);
       if (teamsSnap) {
@@ -298,11 +325,15 @@ export default function TeamManagementPage() {
       // Ensure the secondary instance logs out (just to be safe)
       await signOut(secondaryAuth).catch(() => {});
 
+      const usedIds = new Set(members.map((m) => String(m.empId || '').trim()).filter(Boolean));
+      const finalEmpId = newEmpId.trim() || generateRandomEmpId(usedIds);
+
       // 2. Add them to our Firestore database
       await addDoc(collection(db, 'team_members'), {
         name: cleanName,
         email: cleanEmail,
         role: newRole,
+        empId: finalEmpId,
         ...(uid ? { uid } : {}),
         status: 'Active'
       });
@@ -311,6 +342,7 @@ export default function TeamManagementPage() {
       setNewName('');
       setNewEmail('');
       setNewPassword('');
+      setNewEmpId('');
       fetchMembers();
 
       if (readdedWithReset) {
@@ -363,7 +395,8 @@ export default function TeamManagementPage() {
       role: member.role || '',
       dob: member.dob || '',
       phone: member.phone || '',
-      profilePicUrl: member.profilePicUrl || ''
+      profilePicUrl: member.profilePicUrl || '',
+      empId: member.empId || ''
     });
     setShowEditModal(true);
   };
@@ -380,7 +413,8 @@ export default function TeamManagementPage() {
         role: editForm.role,
         dob: editForm.dob,
         phone: editForm.phone,
-        profilePicUrl: editForm.profilePicUrl
+        profilePicUrl: editForm.profilePicUrl,
+        empId: editForm.empId.trim()
       });
       setShowEditModal(false);
       fetchMembers();
@@ -501,6 +535,7 @@ export default function TeamManagementPage() {
           <table className="w-full text-left text-sm">
             <thead className="bg-secondary/50 border-b border-border">
               <tr>
+                <th className="px-6 py-4 font-semibold text-muted-foreground uppercase tracking-wider text-xs">Emp ID</th>
                 <th className="px-6 py-4 font-semibold text-muted-foreground uppercase tracking-wider text-xs">Name</th>
                 <th className="px-6 py-4 font-semibold text-muted-foreground uppercase tracking-wider text-xs">Email</th>
                 <th className="px-6 py-4 font-semibold text-muted-foreground uppercase tracking-wider text-xs">Role</th>
@@ -510,15 +545,20 @@ export default function TeamManagementPage() {
             <tbody className="divide-y divide-border">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="px-6 py-8 text-center text-muted-foreground">Loading team members...</td>
+                  <td colSpan={5} className="px-6 py-8 text-center text-muted-foreground">Loading team members...</td>
                 </tr>
               ) : members.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-6 py-8 text-center text-muted-foreground">No team members found. Click 'Add Team Member' to create one.</td>
+                  <td colSpan={5} className="px-6 py-8 text-center text-muted-foreground">No team members found. Click 'Add Team Member' to create one.</td>
                 </tr>
               ) : (
                 members.map((member) => (
                   <tr key={member.id} className="hover:bg-secondary/30 transition-colors">
+                    <td className="px-6 py-4">
+                      <span className="font-mono text-xs font-semibold px-2 py-1 rounded bg-secondary text-foreground border border-border">
+                        {member.empId || '-'}
+                      </span>
+                    </td>
                     <td className="px-6 py-4 font-medium text-foreground flex items-center gap-3">
                       {member.profilePicUrl ? (
                         <img src={member.profilePicUrl} alt="Avatar" className="w-8 h-8 rounded-full object-cover" />
@@ -593,6 +633,10 @@ export default function TeamManagementPage() {
                   <input type="text" value={newPassword} onChange={e => setNewPassword(e.target.value)} required minLength={8} className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" placeholder="Min 8 characters" />
                 </div>
                 <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">Emp ID</label>
+                  <input type="text" value={newEmpId} onChange={e => setNewEmpId(e.target.value)} className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-ring" placeholder="Auto-generated if blank (e.g. EMP-1042)" />
+                </div>
+                <div>
                   <label className="block text-sm font-medium text-foreground mb-1">Role</label>
                   <select value={newRole} onChange={e => setNewRole(e.target.value)} className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring">
                     <option value="Developer">Developer</option>
@@ -642,6 +686,10 @@ export default function TeamManagementPage() {
                     />
                   </div>
                   {uploadingImage && <p className="text-xs text-blue-500 mt-2">Uploading image...</p>}
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">Emp ID</label>
+                  <input type="text" value={editForm.empId} onChange={e => setEditForm({...editForm, empId: e.target.value})} className="w-full bg-background border border-border rounded-lg py-2 px-3 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-ring" placeholder="e.g. EMP-1042" />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-1">Name</label>

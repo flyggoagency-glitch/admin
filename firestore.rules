@@ -15,6 +15,7 @@ rules_version = '2';
 //   - profilePicUrl: string (optional, max 1000)
 //   - phone: string (optional, max 30)
 //   - dob: string (optional, max 30)
+//   - empId: string (optional, max 50)
 //   - accountsPin: string (optional, max 20)
 //   - bankOpeningBalance: number (optional)
 //   - lastAttendanceDate: string (optional, max 30)
@@ -77,6 +78,7 @@ rules_version = '2';
 //   - uid: string (optional, max 128)
 //   - dob: string (optional, max 30)
 //   - phone: string (optional, max 30)
+//   - empId: string (optional, max 50)
 //   - profilePicUrl: string (optional, max 1000)
 //   - updateRequested: bool (optional)
 //   - updateHistory: list (optional, max 100 items)
@@ -287,7 +289,7 @@ service cloud.firestore {
 
     function isValidUser(data) {
       return hasOnlyAllowedFields([
-               'email', 'name', 'role', 'profilePicUrl', 'phone', 'dob',
+               'email', 'name', 'role', 'profilePicUrl', 'phone', 'dob', 'empId',
                'accountsPin', 'bankOpeningBalance',
                'lastAttendanceDate', 'lastAttendanceStatus', 'lastCheckInTime',
                'lastTask', 'lastDescription', 'lastAttendanceTimestamp',
@@ -299,6 +301,7 @@ service cloud.firestore {
              isValidOptionalString('profilePicUrl', 0, 1000) &&
              isValidOptionalString('phone', 0, 30) &&
              isValidOptionalString('dob', 0, 30) &&
+             isValidOptionalString('empId', 0, 50) &&
              isValidOptionalString('accountsPin', 0, 20) &&
              (!('bankOpeningBalance' in data) || data.bankOpeningBalance is number) &&
              isValidOptionalString('lastAttendanceDate', 0, 30) &&
@@ -372,7 +375,7 @@ service cloud.firestore {
     function isValidTeamMember(data) {
       return hasRequiredFields(['name', 'email', 'role', 'status']) &&
              hasOnlyAllowedFields([
-               'name', 'email', 'role', 'status', 'uid', 'dob', 'phone', 'profilePicUrl',
+               'name', 'email', 'role', 'status', 'uid', 'dob', 'phone', 'empId', 'profilePicUrl',
                'updateRequested', 'updateHistory',
                'lastAttendanceDate', 'lastAttendanceStatus', 'lastCheckInTime',
                'lastTask', 'lastDescription', 'lastAttendanceTimestamp', 'updatedAt'
@@ -384,6 +387,7 @@ service cloud.firestore {
              isValidOptionalString('uid', 0, 128) &&
              isValidOptionalString('dob', 0, 30) &&
              isValidOptionalString('phone', 0, 30) &&
+             isValidOptionalString('empId', 0, 50) &&
              isValidOptionalString('profilePicUrl', 0, 1000) &&
              isValidOptionalBool('updateRequested') &&
              (!('updateHistory' in data) || isValidList(data.updateHistory, 100)) &&
