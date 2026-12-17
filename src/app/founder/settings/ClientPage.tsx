@@ -3,20 +3,20 @@
 import { useState, useEffect } from 'react';
 import { auth, db } from '@/lib/firebase';
 import { NOTIFICATION_TONES } from '@/lib/chat-notifications';
-import { doc, getDoc, setDoc, query, collection, getDocs, deleteDoc, collectionGroup } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { onAuthStateChanged, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
-import { User, Shield, Mail, Phone, Calendar, Save, Loader2, Camera, Bell, AlertTriangle } from 'lucide-react';
+import { User, Shield, Mail, Phone, Calendar, Save, Loader2, Camera, Bell, BadgeCheck } from 'lucide-react';
 
 export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [clearingData, setClearingData] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [userUid, setUserUid] = useState<string | null>(null);
   const [originalAccountsPin, setOriginalAccountsPin] = useState('8989');
 
   const [formData, setFormData] = useState({
     name: '',
+    empId: '',
     role: 'Founder',
     dob: '',
     email: '',
@@ -67,10 +67,16 @@ export default function SettingsPage() {
           if (docSnap.exists()) {
             const data = docSnap.data();
             const fetchedPin = data.accountsPin || '8989';
+            let fetchedEmpId = (data.empId || '').trim();
+            if (!fetchedEmpId) {
+              fetchedEmpId = `EMP-${Math.floor(1000 + Math.random() * 9000)}`;
+              await setDoc(docRef, { empId: fetchedEmpId }, { merge: true }).catch(() => {});
+            }
             setOriginalAccountsPin(fetchedPin);
             setFormData(prev => ({
               ...prev,
               name: data.name || '',
+              empId: fetchedEmpId,
               role: data.role || 'Founder',
               dob: data.dob || '',
               email: user.email || data.email || '',
@@ -79,8 +85,11 @@ export default function SettingsPage() {
               accountsPin: fetchedPin
             }));
           } else {
+            const generatedEmpId = `EMP-${Math.floor(1000 + Math.random() * 9000)}`;
+            await setDoc(docRef, { empId: generatedEmpId }, { merge: true }).catch(() => {});
             setFormData(prev => ({
               ...prev,
+              empId: generatedEmpId,
               email: user.email || ''
             }));
           }
@@ -96,49 +105,6 @@ export default function SettingsPage() {
 
     return () => unsubscribe();
   }, []);
-
-  const handleClearData = async () => {
-    const confirmation = window.prompt("WARNING: This will permanently delete ALL Projects, Leads, Team Messages, Attendance records, and Account Ledgers.\n\nType 'DELETE ALL' to confirm.");
-    if (confirmation !== 'DELETE ALL') return;
-    
-    setClearingData(true);
-    try {
-      const clearCollection = async (collName: string) => {
-        const q = query(collection(db, collName));
-        const snap = await getDocs(q);
-        const deletePromises = snap.docs.map(d => deleteDoc(d.ref));
-        await Promise.all(deletePromises);
-      };
-
-      const clearCollectionGroup = async (groupName: string) => {
-        const q = query(collectionGroup(db, groupName));
-        const snap = await getDocs(q);
-        const deletePromises = snap.docs.map(d => deleteDoc(d.ref));
-        await Promise.all(deletePromises);
-      };
-
-      await clearCollection('projects');
-      await clearCollection('leads');
-      await clearCollection('team_messages');
-      await clearCollectionGroup('attendance');
-      
-      // Clear accounts_ledger for the current founder
-      if (auth.currentUser) {
-        const q = query(collection(db, 'users', auth.currentUser.uid, 'accounts_ledger'));
-        const snap = await getDocs(q);
-        const deletePromises = snap.docs.map(d => deleteDoc(d.ref));
-        await Promise.all(deletePromises);
-      }
-
-      alert("All operational workspace data has been successfully cleared.");
-      window.location.reload();
-    } catch (e) {
-      console.error(e);
-      alert("Error clearing data. See console for details.");
-    } finally {
-      setClearingData(false);
-    }
-  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -171,7 +137,11 @@ export default function SettingsPage() {
       // 1. Save profile to Firestore
       const docRef = doc(db, 'users', userUid);
       
-      const { password, currentPassword, ...dataToSave } = formData;
+      const { password, currentPassword, ...restData } = formData;
+      const dataToSave = {
+        ...restData,
+        empId: formData.empId.trim(),
+      };
       await setDoc(docRef, dataToSave, { merge: true });
 
       // Update the known original PIN on success
@@ -271,6 +241,21 @@ export default function SettingsPage() {
                   className="w-full bg-background border border-border rounded-lg px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-ring transition-all"
                   placeholder="John Doe"
                 />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-1.5">Emp ID</label>
+                <div className="relative">
+                  <BadgeCheck className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input 
+                    type="text" 
+                    name="empId"
+                    value={formData.empId}
+                    onChange={handleChange}
+                    className="w-full bg-background border border-border rounded-lg pl-10 pr-4 py-2.5 font-mono focus:outline-none focus:ring-2 focus:ring-ring transition-all"
+                    placeholder="e.g. EMP-1001"
+                  />
+                </div>
               </div>
 
               <div>
@@ -435,32 +420,6 @@ export default function SettingsPage() {
           </div>
 
         </form>
-      </div>
-
-      <div className="bg-red-50 border border-red-200 rounded-2xl shadow-sm overflow-hidden mt-8">
-        <div className="p-8">
-          <h2 className="text-xl font-bold text-red-900 mb-2 flex items-center gap-2">
-            <AlertTriangle className="w-5 h-5" />
-            Danger Zone
-          </h2>
-          <p className="text-red-700/80 mb-6 text-sm">
-            Permanently clear all operational data from your workspace. This includes all Projects, Leads, Chat Messages, Attendance records, and Ledger entries. <strong>Your founder profile, team members, and holidays will remain intact.</strong> This action cannot be undone.
-          </p>
-          
-          <button
-            type="button"
-            onClick={handleClearData}
-            disabled={clearingData}
-            className="flex items-center gap-2 bg-red-600 text-white px-6 py-2.5 rounded-xl font-medium hover:bg-red-700 transition-colors disabled:opacity-50"
-          >
-            {clearingData ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <AlertTriangle className="w-4 h-4" />
-            )}
-            {clearingData ? "Clearing Workspace Data..." : "Clear All Workspace Data"}
-          </button>
-        </div>
       </div>
     </div>
   );
