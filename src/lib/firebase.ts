@@ -1,7 +1,18 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAnalytics, isSupported } from "firebase/analytics";
-import { getAuth, Auth } from "firebase/auth";
-import { getFirestore, Firestore } from "firebase/firestore";
+import {
+  getAuth,
+  initializeAuth,
+  browserLocalPersistence,
+  inMemoryPersistence,
+  Auth
+} from "firebase/auth";
+import {
+  getFirestore,
+  initializeFirestore,
+  memoryLocalCache,
+  Firestore
+} from "firebase/firestore";
 
 const firebaseConfig = {
   apiKey: "AIzaSyABsfBZk0PRDZID91c1vZPHWr6lIeysQ3c",
@@ -20,9 +31,33 @@ let db: Firestore | any = null;
 let analytics: any = null;
 
 if (typeof window !== "undefined") {
-  auth = getAuth(app);
-  db = getFirestore(app);
-  isSupported().then((yes) => yes ? (analytics = getAnalytics(app)) : null);
+  try {
+    auth = initializeAuth(app, {
+      persistence: [browserLocalPersistence, inMemoryPersistence]
+    });
+  } catch {
+    auth = getAuth(app);
+  }
+
+  try {
+    db = initializeFirestore(app, {
+      localCache: memoryLocalCache()
+    });
+  } catch {
+    db = getFirestore(app);
+  }
+
+  isSupported()
+    .then((yes) => {
+      if (yes) {
+        try {
+          analytics = getAnalytics(app);
+        } catch {
+          analytics = null;
+        }
+      }
+    })
+    .catch(() => null);
 }
 
 export { app, analytics, auth, db, firebaseConfig };
