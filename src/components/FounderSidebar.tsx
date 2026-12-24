@@ -41,6 +41,7 @@ const navItems: NavItem[] = [
     requiresPin: true,
     subItems: [
       { name: 'Accounts', href: '/founder/accounts' },
+      { name: 'Credit/Debit', href: '/founder/accounts/credit-debit' },
       { name: 'Banking', href: '/founder/accounts/banking' },
       { name: 'Money Stalk', href: '/founder/accounts/money-stalk' },
       { name: 'Statistics', href: '/founder/accounts/statistics' }
