@@ -14,6 +14,14 @@ import {
   Search,
   Wallet
 } from 'lucide-react';
+import {
+  PieChart as RechartsPieChart,
+  Pie,
+  Cell,
+  Tooltip,
+  ResponsiveContainer,
+  Legend
+} from 'recharts';
 
 interface LedgerTransaction {
   id: string;
@@ -31,6 +39,9 @@ interface ReasonSummary {
 }
 
 type MonthFilter = 'current' | 'previous' | 'all' | 'custom';
+
+const CREDIT_COLORS = ['#10b981', '#14b8a6', '#22c55e', '#06b6d4', '#84cc16', '#3b82f6'];
+const DEBIT_COLORS = ['#ef4444', '#f97316', '#f59e0b', '#ec4899', '#8b5cf6', '#e11d48'];
 
 function buildReasonBreakdown(items: LedgerTransaction[], total: number): ReasonSummary[] {
   const map = new Map<string, { amount: number; count: number }>();
@@ -298,6 +309,132 @@ export default function CreditDebitPage() {
               ? `${((totalDebit / totalCredit) * 100).toFixed(1)}% of credits spent`
               : 'No credits recorded in this period'}
           </p>
+        </div>
+      </div>
+
+      {/* Pie Charts: Credit vs Debit & Category Breakdowns */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Credit vs Debit Pie Chart */}
+        <div className="bg-card border border-border rounded-2xl p-6 shadow-sm">
+          <h2 className="text-lg font-bold text-foreground mb-1">Credit vs Debit</h2>
+          <p className="text-xs text-muted-foreground mb-4">
+            Overall incoming vs outgoing share
+          </p>
+          {totalCredit === 0 && totalDebit === 0 ? (
+            <p className="text-sm text-muted-foreground py-16 text-center">No data for this period.</p>
+          ) : (
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <RechartsPieChart>
+                  <Pie
+                    data={[
+                      { name: 'Total Credit', value: totalCredit },
+                      { name: 'Total Debit', value: totalDebit }
+                    ]}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="48%"
+                    innerRadius={52}
+                    outerRadius={82}
+                    paddingAngle={3}
+                  >
+                    <Cell fill="#10b981" />
+                    <Cell fill="#ef4444" />
+                  </Pie>
+                  <Tooltip
+                    formatter={(value: unknown) => {
+                      const num = Number(value) || 0;
+                      const sum = totalCredit + totalDebit;
+                      const pct = sum > 0 ? ((num / sum) * 100).toFixed(1) : '0.0';
+                      return [`₹ ${num.toLocaleString('en-IN')} (${pct}%)`, 'Amount'];
+                    }}
+                  />
+                  <Legend verticalAlign="bottom" height={32} />
+                </RechartsPieChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        {/* Credit Reasons Pie Chart */}
+        <div className="bg-card border border-border rounded-2xl p-6 shadow-sm">
+          <h2 className="text-lg font-bold text-foreground mb-1">Credit Reasons (%)</h2>
+          <p className="text-xs text-muted-foreground mb-4">
+            Incoming breakdown by source
+          </p>
+          {creditReasons.length === 0 ? (
+            <p className="text-sm text-muted-foreground py-16 text-center">No credits for this period.</p>
+          ) : (
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <RechartsPieChart>
+                  <Pie
+                    data={creditReasons.map((r) => ({ name: r.reason, value: r.amount, pct: r.percentage }))}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="48%"
+                    innerRadius={52}
+                    outerRadius={82}
+                    paddingAngle={2}
+                  >
+                    {creditReasons.map((r, idx) => (
+                      <Cell key={r.reason} fill={CREDIT_COLORS[idx % CREDIT_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    formatter={(value: unknown) => {
+                      const num = Number(value) || 0;
+                      const pct = totalCredit > 0 ? ((num / totalCredit) * 100).toFixed(1) : '0.0';
+                      return [`₹ ${num.toLocaleString('en-IN')} (${pct}%)`, 'Credit'];
+                    }}
+                  />
+                  <Legend verticalAlign="bottom" height={32} />
+                </RechartsPieChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        {/* Debit Reasons Pie Chart */}
+        <div className="bg-card border border-border rounded-2xl p-6 shadow-sm">
+          <h2 className="text-lg font-bold text-foreground mb-1">Debit Reasons (%)</h2>
+          <p className="text-xs text-muted-foreground mb-4">
+            Expense breakdown by category
+          </p>
+          {debitReasons.length === 0 ? (
+            <p className="text-sm text-muted-foreground py-16 text-center">No debits for this period.</p>
+          ) : (
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <RechartsPieChart>
+                  <Pie
+                    data={debitReasons.map((r) => ({ name: r.reason, value: r.amount, pct: r.percentage }))}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="48%"
+                    innerRadius={52}
+                    outerRadius={82}
+                    paddingAngle={2}
+                  >
+                    {debitReasons.map((r, idx) => (
+                      <Cell key={r.reason} fill={DEBIT_COLORS[idx % DEBIT_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    formatter={(value: unknown) => {
+                      const num = Number(value) || 0;
+                      const pct = totalDebit > 0 ? ((num / totalDebit) * 100).toFixed(1) : '0.0';
+                      return [`₹ ${num.toLocaleString('en-IN')} (${pct}%)`, 'Debit'];
+                    }}
+                  />
+                  <Legend verticalAlign="bottom" height={32} />
+                </RechartsPieChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
       </div>
 
