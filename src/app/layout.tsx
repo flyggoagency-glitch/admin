@@ -14,6 +14,7 @@ import { RoleGuardWrapper as RoleGuard } from "@/components/RoleGuardWrapper";
 import { GlobalAuthGuardWrapper as GlobalAuthGuard } from "@/components/GlobalAuthGuardWrapper";
 import { MobileBlocker } from "@/components/MobileBlocker";
 import { CustomModalProvider } from "@/components/CustomModalProvider";
+import { NewYearFlashWrapper as NewYearFlash } from "@/components/NewYearFlashWrapper";
 
 export default function RootLayout({
   children,
@@ -36,6 +37,7 @@ export default function RootLayout({
             <RoleGuard />
             <GlobalAuthGuard />
             {children}
+            <NewYearFlash />
           </CustomModalProvider>
         </ThemeProvider>
       </body>
